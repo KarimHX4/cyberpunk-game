@@ -75,6 +75,7 @@ export class City {
         props: [], decor: [], lasers: [], glows: [],
       };
       b.rad = Math.hypot(b.w, b.d) / 2;
+      if (tower) b.lit *= 0.6;
       b.neonRGB = hex(b.neon);
       this.buildings.push(b);
       const s = { x0, y0, x1, y1, z0: 0, z1: h, climb: !tower, kind: 'bld', b };
@@ -93,7 +94,9 @@ export class City {
         const h = D.hMin + (D.hMax - D.hMin) * noise.at(i * 0.34, j * 0.34) + rng.range(-5, 5);
         const nearCenter = Math.abs(i - G / 2) < 1.5 && Math.abs(j - G / 2) < 1.5;
         if (!nearCenter && rng.chance(D.towerChance)) {
-          addB(x0, y0, x1, y1, rng.int(115, 170), true);
+          // Tours qui dépassent l'altitude de vol : ce sont les obstacles du ciel
+          const m = rng.range(3, 12);
+          addB(x0 + m, y0 + m, x1 - m, y1 - m, rng.int(D.cruise + 18, D.cruise + 48), true);
           continue;
         }
         if (rng.chance(D.splitChance) && x1 - x0 > 40 && y1 - y0 > 40) {
@@ -118,7 +121,7 @@ export class City {
       for (let i = -1; i <= G; i++) {
         if (i >= 0 && j >= 0 && i < G && j < G) continue;
         const x = OFF + i * C, y = OFF + j * C, m = rng.range(5, 12);
-        addB(x + m, y + m, x + C - m, y + C - m, rng.int(110, 190), true, true);
+        addB(x + m, y + m, x + C - m, y + C - m, rng.int(D.cruise + 40, D.cruise + 70), true, true);
       }
     }
 
@@ -146,45 +149,19 @@ export class City {
 
     for (const s of this.solids) this.hash.insert(s);
 
-    // --- Contrats (avant les accessoires, pour garder les zones de départ/arrivée libres)
-    this.contracts = this.makeContracts(rng);
-    const zones = [];
-    for (const c of this.contracts) {
-      zones.push({ x: c.sx, y: c.sy, r: 12 }, { x: c.dx, y: c.dy, r: 13 });
-    }
-    const protectedB = new Set();
-    for (const c of this.contracts) {
-      protectedB.add(c.fromB);
-      protectedB.add(c.toB);
-    }
-    const inZone = (x0, y0, x1, y1) =>
-      zones.some((z) => {
-        const cx = clamp(z.x, x0, x1), cy = clamp(z.y, y0, y1);
-        return Math.hypot(cx - z.x, cy - z.y) < z.r;
-      });
+    // --- Points de passage dans le ciel : les carrefours (jamais dans un immeuble)
+    this.cruise = D.cruise;
+    this.spots = [];
+    for (let j = 0; j <= G; j++)
+      for (let i = 0; i <= G; i++) {
+        const x = OFF + i * C, y = OFF + j * C;
+        if (this.freeAt(x, y, 14)) this.spots.push({ x, y, i, j });
+      }
+    const inZone = () => false;
 
-    // --- Lasers, accessoires, enseignes, art des façades
+    // --- Accessoires, enseignes, art des façades
     for (const b of this.buildings) {
       if (b.tower) continue;
-      // Barrière laser qui coupe le toit dans sa longueur
-      if (!protectedB.has(b.id) && Math.max(b.w, b.d) >= 26 && rng.chance(D.laserChance)) {
-        const alongX = b.w >= b.d;
-        let L;
-        if (alongX) {
-          const xb = Math.round(lerp(b.x0 + 9, b.x1 - 9, rng.next()));
-          L = { ax: xb, ay: b.y0 + 1.5, bx: xb, by: b.y1 - 1.5, z: b.h + 6.5, b, band: [xb - 5, b.y0, xb + 5, b.y1] };
-        } else {
-          const yb = Math.round(lerp(b.y0 + 9, b.y1 - 9, rng.next()));
-          L = { ax: b.x0 + 1.5, ay: yb, bx: b.x1 - 1.5, by: yb, z: b.h + 6.5, b, band: [b.x0, yb - 5, b.x1, yb + 5] };
-        }
-        L.phase = rng.next() * 10;
-        if (!inZone(...L.band)) {
-          b.lasers.push(L);
-          this.lasers.push(L);
-          this.addProp(b, 'post', L.ax, L.ay, 0, true);
-          this.addProp(b, 'post', L.bx, L.by, 0, true);
-        }
-      }
       // Accessoires
       const n = Math.floor(((b.w * b.d) / 650) * D.propDensity + rng.next());
       for (let k = 0; k < n; k++) {
@@ -215,7 +192,6 @@ export class City {
         py = Math.round(py);
         const x0 = px - fw / 2, y0 = py - fd / 2, x1 = px + fw / 2, y1 = py + fd / 2;
         if (inZone(x0, y0, x1, y1)) continue;
-        if (b.lasers.some((L) => !(x1 < L.band[0] || x0 > L.band[2] || y1 < L.band[1] || y0 > L.band[3]))) continue;
         if (b.props.some((p) => !(x1 + 4 < p.x0 || x0 - 4 > p.x1 || y1 + 4 < p.y0 || y0 - 4 > p.y1))) continue;
         const variant = type === 'crates' ? rng.int(0, 1) : type === 'sign' ? rng.int(0, 5) : 0;
         this.addProp(b, type, px, py, rot, false, variant, rng.pick(D.neon));
@@ -285,7 +261,7 @@ export class City {
     else if (side === 2) { x = b.x0 - out; y = rng.range(b.y0 + 3, b.y1 - 3); rot = Math.PI; }
     else { x = rng.range(b.x0 + 3, b.x1 - 3); y = b.y0 - out; rot = -Math.PI / 2; }
     const top = b.h - rng.int(3, 12);
-    const z0 = Math.max(4, top - 24);
+    const z0 = Math.max(4, top - 34);
     // Pas d'enseigne qui rentre dans le voisin
     const px = x + Math.cos(rot) * 5, py = y + Math.sin(rot) * 5;
     const near = this.hash.query(px - 1, py - 1, px + 1, py + 1);
@@ -570,66 +546,47 @@ export class City {
     return Math.min(x - s.x0, s.x1 - x, y - s.y0, s.y1 - y);
   }
 
-  // ---------------------------------------------------------------- Contrats
-  makeContracts(rng) {
-    const D = this.D;
-    const nodes = this.buildings.filter((b) => !b.tower).map((b) => b.solid).concat(this.catwalks);
-    const n = nodes.length;
-    const cx = (s) => (s.x0 + s.x1) / 2, cy = (s) => (s.y0 + s.y1) / 2;
-    const adj = nodes.map(() => []);
-    for (let i = 0; i < n; i++)
-      for (let j = 0; j < n; j++) {
-        if (i === j) continue;
-        const a = nodes[i], b = nodes[j];
-        if (Math.abs(cx(a) - cx(b)) > 140 || Math.abs(cy(a) - cy(b)) > 140) continue;
-        if (jumpable(a, b) && b.z1 - a.z1 <= 21) adj[i].push([j, Math.hypot(cx(a) - cx(b), cy(a) - cy(b))]);
-      }
-    const dijkstra = (src) => {
-      const dist = new Float64Array(n).fill(Infinity);
-      const done = new Uint8Array(n);
-      dist[src] = 0;
-      for (let it = 0; it < n; it++) {
-        let u = -1, best = Infinity;
-        for (let i = 0; i < n; i++) if (!done[i] && dist[i] < best) { best = dist[i]; u = i; }
-        if (u < 0) break;
-        done[u] = 1;
-        for (const [v, w] of adj[u]) if (dist[u] + w < dist[v]) dist[v] = dist[u] + w;
-      }
-      return dist;
-    };
-    const ok = (s) => s.kind === 'bld' && s.x1 - s.x0 >= 22 && s.y1 - s.y0 >= 22;
-    const targets = [280, 430, 610].map((t) => t * D.lengthMul);
-    const out = [];
-    const used = new Set();
-    targets.forEach((L, k) => {
-      let best = null;
-      for (let tries = 0; tries < 70; tries++) {
-        const si = rng.int(0, n - 1);
-        if (!ok(nodes[si]) || used.has(si)) continue;
-        const dist = dijkstra(si);
-        for (let j = 0; j < n; j++) {
-          if (!ok(nodes[j]) || !isFinite(dist[j]) || used.has(j)) continue;
-          const straight = Math.hypot(cx(nodes[j]) - cx(nodes[si]), cy(nodes[j]) - cy(nodes[si]));
-          if (straight < L * 0.62) continue;
-          const err = Math.abs(dist[j] - L) + Math.max(0, dist[j] - straight * 1.35) * 0.5;
-          if (!best || err < best.err) best = { err, si, j, d: dist[j] };
+  /** Vrai si aucun obstacle n'atteint l'altitude de vol dans un rayon r. */
+  freeAt(x, y, r, z = this.cruise) {
+    const list = this.hash.query(x - r, y - r, x + r, y + r);
+    for (const s of list) {
+      if (s.z1 < z - 4) continue;
+      const cx = clamp(x, s.x0, s.x1), cy = clamp(y, s.y0, s.y1);
+      if (Math.hypot(cx - x, cy - y) < r) return false;
+    }
+    return x > this.OFF - 20 && y > this.OFF - 20 && x < this.OFF + this.G * this.C + 20 && y < this.OFF + this.G * this.C + 20;
+  }
+
+  /** Obstacle (tour) touché par un cercle à l'altitude z, avec la normale de sortie. */
+  hitAt(x, y, r, z) {
+    const list = this.hash.query(x - r, y - r, x + r, y + r);
+    for (const s of list) {
+      if (s.z1 < z - 3 || s.z0 > z + 3) continue;
+      const cx = clamp(x, s.x0, s.x1), cy = clamp(y, s.y0, s.y1);
+      const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
+      if (d < r) {
+        if (d < 1e-4) {
+          // Centre à l'intérieur : on sort par le côté le plus proche
+          const e = [x - s.x0, s.x1 - x, y - s.y0, s.y1 - y];
+          const m = Math.min(...e), k = e.indexOf(m);
+          const n = [[-1, 0], [1, 0], [0, -1], [0, 1]][k];
+          return { s, nx: n[0], ny: n[1], pen: m + r };
         }
-        if (best && best.err < L * 0.08) break;
+        return { s, nx: dx / d, ny: dy / d, pen: r - d };
       }
-      const A = nodes[best.si], B = nodes[best.j];
-      used.add(best.si);
-      used.add(best.j);
-      const sx = cx(A), sy = cy(A), dx = cx(B), dy = cy(B);
-      const gold = Math.round((best.d / 43 + 3) * 2) / 2;
-      out.push({
-        id: `${D.id}-${k}`, index: k, ...D.contracts[k],
-        fromB: A.b.id, toB: B.b.id,
-        sx, sy, sz: A.z1, dx, dy, dz: B.z1,
-        heading: Math.atan2(dy - sy, dx - sx),
-        dist: best.d,
-        gold, silver: Math.round(gold * 1.22 * 2) / 2 + 1, bronze: Math.round(gold * 1.5 * 2) / 2 + 2,
-      });
-    });
-    return out;
+    }
+    return null;
+  }
+
+  /** Distance au plus proche obstacle de l'altitude z (pour les frôlements). */
+  nearest(x, y, z, range) {
+    const list = this.hash.query(x - range, y - range, x + range, y + range);
+    let best = Infinity;
+    for (const s of list) {
+      if (s.z1 < z - 3) continue;
+      const cx = clamp(x, s.x0, s.x1), cy = clamp(y, s.y0, s.y1);
+      best = Math.min(best, Math.hypot(cx - x, cy - y));
+    }
+    return best;
   }
 }

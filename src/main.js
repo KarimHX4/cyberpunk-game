@@ -1,48 +1,69 @@
-// Boucle de jeu et machine à états : menu (caméra d'ambiance), intro, course, chute, arrivée.
+// Boucle de jeu et machine à états : menu (caméra d'ambiance), intro, décompte,
+// mission, destruction, victoire, résultats.
 import { DISTRICTS } from './districts.js';
 import { City } from './city.js';
-import { Player } from './player.js';
+import { Ship, BASE_SPEED } from './ship.js';
+import { Combat } from './combat.js';
 import { Renderer } from './render.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
-import { SKINS, runnerModel } from './models.js';
+import { SHIPS, shipModel } from './models.js';
+import { RNG } from './rng.js';
 import { loadSave, writeSave, totalStars } from './save.js';
 import { clamp, lerp, angDiff, hex, rgb, fmtTime, TAU } from './util.js';
 
-const POSE_CODE = { run: 0, air: 1, slide: 2, climb: 3, idle: 4 };
-const POSE_NAME = ['run', 'air', 'slide', 'climb', 'idle'];
-const GHOST_DT = 1 / 20;
+/** Temps des médailles [or, argent, bronze] par mission, réglés avec le bot de test. */
+export function medalTimes(type, level, info) {
+  let gold;
+  if (type === 'hunt') gold = info.hp / 9 + 3 + level * 2;
+  else if (type === 'escape') gold = info.len / 105 + 2;
+  else gold = info.hp / 3.2 + 10;
+  gold = Math.round(gold * 2) / 2;
+  return [gold, Math.round(gold * 1.3 * 2) / 2, Math.round(gold * 1.75 * 2) / 2];
+}
 
-class Ghost {
-  constructor(samples) {
-    this.s = samples;
-    this.visible = false;
-    this.x = this.y = this.z = this.heading = this.dist = 0;
-    this.p = 0;
-    this.state = 'run';
-    this.stateT = 0;
-  }
-  at(t) {
-    const s = this.s;
-    const f = t / GHOST_DT;
-    const i = Math.floor(f);
-    if (i >= s.length - 1) {
-      this.visible = false;
-      return;
+/** Prépare une mission (départ, objectifs, temps des médailles) de façon déterministe. */
+export function planMission(city, D, mi) {
+  const M = D.missions[mi];
+  const rng = new RNG(D.seed * 31 + mi * 977);
+  const spots = city.spots;
+  const ctr = city.OFF + (city.G * city.C) / 2;
+  const ring = spots.filter((s) => {
+    const d = Math.hypot(s.x - ctr, s.y - ctr);
+    return d > city.G * city.C * 0.18 && d < city.G * city.C * 0.4;
+  });
+  const start = ring[rng.int(0, ring.length - 1)] || spots[0];
+  const heading = Math.atan2(ctr - start.y, ctr - start.x);
+  const plan = { D, M, type: M.type, level: D.level, start, heading, name: M.name, brief: M.brief, mi };
+  if (M.type === 'hunt') {
+    plan.hp = 150 + D.level * 50;
+  } else if (M.type === 'escape') {
+    const cps = [];
+    let prev = start, prevA = heading, len = 0;
+    for (let k = 0; k < M.checkpoints; k++) {
+      let best = null, bs = Infinity;
+      for (const s of spots) {
+        const d = Math.hypot(s.x - prev.x, s.y - prev.y);
+        if (d < 360 || d > 520 || cps.includes(s) || s === start) continue;
+        const turn = Math.abs(angDiff(prevA, Math.atan2(s.y - prev.y, s.x - prev.x)));
+        const sc = turn * 60 + Math.abs(d - 430) * 0.3 + rng.next() * 40;
+        if (sc < bs) { bs = sc; best = s; }
+      }
+      if (!best) break;
+      len += Math.hypot(best.x - prev.x, best.y - prev.y);
+      prevA = Math.atan2(best.y - prev.y, best.x - prev.x);
+      cps.push(best);
+      prev = best;
     }
-    this.visible = true;
-    const a = s[i], b = s[i + 1], k = f - i;
-    this.x = lerp(a[0], b[0], k);
-    this.y = lerp(a[1], b[1], k);
-    this.z = lerp(a[2], b[2], k);
-    this.heading = a[3] + angDiff(a[3], b[3]) * k;
-    this.p = a[4];
-    this.dist = lerp(a[5], b[5], k);
+    plan.checkpoints = cps;
+    plan.len = len;
+  } else {
+    plan.hp = 130 + D.level * 55;
+    plan.arena = spots.reduce((a, s) => (Math.hypot(s.x - ctr, s.y - ctr) < Math.hypot(a.x - ctr, a.y - ctr) ? s : a), spots[0]);
   }
-  pose() {
-    return POSE_NAME[this.p] || 'run';
-  }
+  plan.medals = medalTimes(M.type, D.level, plan);
+  return plan;
 }
 
 class Game {
@@ -52,39 +73,41 @@ class Game {
     this.renderer = new Renderer(this.canvas);
     this.input = new Input(this.canvas);
     this.audio = new Audio();
-    this.player = new Player();
+    this.ship = new Ship();
+    this.combat = new Combat(this);
     this.cities = [];
     this.particles = [];
-    this.trail = [];
+    this.trails = [{ pts: [], col: [5, 217, 232], alpha: 0.7, w: 1.6 }, { pts: [], col: [5, 217, 232], alpha: 0.7, w: 1.6 }];
     this.state = 'menu';
+    this.time = 0;
     this.shake = 0;
     this.glitch = 0;
     this.flash = 0;
+    this.hurt = 0;
     this.timeScale = 1;
     this.slowT = 0;
     this.lightningT = 8;
     this.di = 0;
-    this.ci = 0;
+    this.mi = 0;
 
     const S = this.save.settings;
     this.audio.enabled = S.sound;
     this.audio.musicOn = S.music;
     this.renderer.quality.bloom = S.bloom;
     this.renderer.quality.rain = S.rain;
-    this.input.sens = 0.0105 * S.sens;
+    this.input.sens = 0.012 * S.sens;
     this.input.onGesture = (k) => this.onGesture(k);
 
     this.ui = new UI(this);
-    this.setSkin(this.save.skin);
+    this.setShip(this.save.ship);
     this.loadDistrict(0);
     this.menuCam = { t: 0 };
     this.ui.show('title');
 
     window.addEventListener('resize', () => this.renderer.resize());
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.state === 'run') this.pause();
+      if (document.hidden && (this.state === 'run' || this.state === 'count')) this.pause();
     });
-    // Le premier contact débloque l'audio (règle des navigateurs mobiles)
     window.addEventListener('pointerdown', () => this.audio.init(), { once: true });
 
     this.last = performance.now();
@@ -95,29 +118,29 @@ class Game {
     writeSave(this.save);
   }
 
-  setSkin(id) {
-    const sk = SKINS.find((s) => s.id === id) || SKINS[0];
-    this.skin = sk;
-    this.playerModel = runnerModel(sk);
-    this.ghostModel = runnerModel(sk, [80, 220, 255]);
-    this.skinCol = {
-      visor: hex(sk.visor),
-      pack: hex(sk.pack),
-      trail: sk.trail === 'rainbow' ? [255, 255, 255] : hex(sk.trail),
-      rainbow: sk.trail === 'rainbow',
-    };
+  setShip(id) {
+    const sk = SHIPS.find((s) => s.id === id) || SHIPS[0];
+    this.shipSkin = sk;
+    this.shipModel = shipModel(sk);
+    const trail = sk.trail === 'rainbow' ? [255, 255, 255] : hex(sk.trail);
+    this.shipCol = { engine: hex(sk.engine), trail: sk.trail, trailRGB: trail, police: !!sk.police };
+    for (const t of this.trails) {
+      t.col = trail;
+      t.rainbow = sk.trail === 'rainbow';
+    }
   }
 
   loadDistrict(di) {
     this.di = di;
     if (!this.cities[di]) {
-      // Un seul quartier en mémoire à la fois (la génération est déterministe)
       this.cities = [];
       this.cities[di] = new City(DISTRICTS[di]);
     }
     this.city = this.cities[di];
     this.D = DISTRICTS[di];
     this.renderer.setDistrict(this.D);
+    this.renderer.cam.z = this.city.cruise;
+    this.combat.reset(this.city, this.D.level);
     if (this.audio.ctx) {
       this.audio.setProgression(this.D.music);
       this.audio.setWeather(this.D.weather);
@@ -137,71 +160,84 @@ class Game {
     if (this.save.settings.haptics && navigator.vibrate) navigator.vibrate(p);
   }
 
-  // ------------------------------------------------------------- Flux de jeu
-  selectContract(di, ci) {
+  // ------------------------------------------------------------- Flux des missions
+  selectMission(di, mi) {
     const needLoad = !this.cities[di];
     if (needLoad) this.ui.loading(true);
     this.state = 'menu';
     this.ui.setHud(false);
     this.beacon = null;
-    this.ghost = null;
     setTimeout(() => {
       this.loadDistrict(di);
-      this.ci = ci;
-      this.contract = this.city.contracts[ci];
+      this.mi = mi;
+      this.plan = planMission(this.city, this.D, mi);
       this.ui.loading(false);
-      this.ui.showBrief(this.D, this.contract);
-      // Le menu montre la zone du contrat
-      this.menuCam.focus = { x: this.contract.sx, y: this.contract.sy, z: this.contract.sz };
+      this.ui.showBrief(this.plan);
+      this.menuCam.focus = { x: this.plan.start.x, y: this.plan.start.y };
     }, needLoad ? 30 : 0);
   }
 
-  startContract() {
-    const C = (this.contract = this.city.contracts[this.ci]);
+  startMission() {
+    const P = (this.plan = planMission(this.city, this.D, this.mi));
+    const city = this.city, combat = this.combat;
     this.ui.hideAll();
     this.ui.setHud(true);
     this.ui.hideHint();
-    this.player.flow = 0;
-    this.player.reset(C.sx, C.sy, C.sz, C.heading, 0);
-    this.player.state = 'run';
-    this.runTime = 0;
-    this.falls = 0;
-    this.recording = [];
-    this.recT = 0;
+    this.ui.bigMsg('');
+    combat.reset(city, P.level);
+    this.ship.reset(P.start.x, P.start.y, city.cruise, P.heading);
     this.particles.length = 0;
-    this.trail.length = 0;
+    for (const t of this.trails) t.pts.length = 0;
+    this.runTime = 0;
     this.timeScale = 1;
     this.slowT = 0;
     this.glitch = 0;
+    this.hurt = 0;
     this.hintsShown = {};
-    this.tutorial = !this.save.tutorial && C.id === 'kabuki-0';
-    const gs = this.save.ghosts[C.id];
-    this.ghost = gs && gs.length > 4 ? new Ghost(gs) : null;
-    this.ui.ghostTag(!!this.ghost);
-    this.ui.goalM = -1;
-    this.ui.setGoal(C, 0);
-    this.beacon = { x: C.dx, y: C.dy, z: C.dz, col: hex(this.D.neon[1] || '#05d9e8') };
-    // Intro : la caméra part de la destination et revient au coureur
-    const cam = this.renderer.cam;
-    this.intro = { t: 0, dur: 2.2, from: { x: C.dx, y: C.dy, z: C.dz }, a0: C.heading };
-    cam.a = C.heading;
+    this.tutorial = !this.save.tutorial && this.di === 0 && this.mi === 0;
+    this.cp = 0;
+    this.beacon = null;
+    this.objective = null;
+    const L = P.level;
+    const fx = Math.cos(P.heading), fy = Math.sin(P.heading);
+    if (P.type === 'hunt') {
+      let tx = P.start.x + fx * 170, ty = P.start.y + fy * 170;
+      for (let r = 170; r < 340 && !city.freeAt(tx, ty, 12); r += 15) { tx = P.start.x + fx * r; ty = P.start.y + fy * r; }
+      this.objective = combat.spawnTarget(tx, ty, P.heading, P.hp);
+      combat.wanted = { drones: 1 + L, interceptors: L >= 2 ? 1 : 0, every: 9 - L * 2 };
+      combat.spawnT = 6;
+    } else if (P.type === 'escape') {
+      combat.wanted = { drones: 1 + L, interceptors: L, every: 6 - L * 0.8 };
+      combat.spawnT = 2;
+      this.setBeacon();
+    } else {
+      const a = P.arena;
+      this.objective = combat.spawnGunship(a.x + 60, a.y, P.hp, a.x, a.y);
+      combat.wanted = { drones: 0, interceptors: 0, every: 7 };
+    }
+    const focus = this.objective || this.beacon || P.start;
+    this.intro = { t: 0, dur: 2.4, from: { x: focus.x, y: focus.y } };
+    this.renderer.cam.a = P.heading;
     this.state = 'intro';
     this.input.enabled = false;
     this.input.clear();
-    this.ui.bigMsg('');
     this.audio.init();
     this.audio.setProgression(this.D.music);
     this.audio.setWeather(this.D.weather);
+    this.ui.setMission(P);
   }
 
-  nextContract() {
-    let di = this.di, ci = this.ci + 1;
-    if (ci >= 3) {
-      di++;
-      ci = 0;
-    }
+  setBeacon() {
+    const P = this.plan;
+    const s = P.checkpoints[this.cp];
+    this.beacon = s ? { x: s.x, y: s.y, z: this.city.cruise, r: 20, col: hex(this.D.neon[1] || '#05d9e8') } : null;
+  }
+
+  nextMission() {
+    let di = this.di, mi = this.mi + 1;
+    if (mi >= 3) { di++; mi = 0; }
     if (di >= DISTRICTS.length || totalStars(this.save) < DISTRICTS[di].stars) return this.toMenu('map');
-    this.selectContract(di, ci);
+    this.selectMission(di, mi);
   }
 
   toMenu(screen = 'title') {
@@ -210,15 +246,18 @@ class Game {
     this.ui.show(screen);
     this.input.enabled = true;
     this.timeScale = 1;
-    this.ghost = null;
     this.beacon = null;
+    this.combat.reset(this.city, 0);
+    this.audio.setIntensity(0);
+    this.audio.setEngine(0);
   }
 
   pause() {
-    if (this.state !== 'run' && this.state !== 'intro' && this.state !== 'count') return;
+    if (!['run', 'intro', 'count'].includes(this.state)) return;
     this.pausedFrom = this.state;
     this.state = 'paused';
     this.ui.show('pause');
+    this.audio.setEngine(0);
   }
 
   resume() {
@@ -228,141 +267,156 @@ class Game {
     this.last = performance.now();
   }
 
-  finish() {
-    const C = this.contract;
-    const t = this.runTime;
-    const save = this.save;
+  complete() {
+    const P = this.plan, t = this.runTime, save = this.save;
+    const id = `${P.D.id}-${this.mi}`;
     const prevStars = totalStars(save);
-    const prevBest = save.best[C.id] || Infinity;
+    const prevBest = save.best[id] || Infinity;
     const record = t < prevBest;
-    const medal = t <= C.gold ? 3 : t <= C.silver ? 2 : t <= C.bronze ? 1 : 0;
-    if (record) {
-      save.best[C.id] = t;
-      save.ghosts[C.id] = this.recording;
-    }
-    save.medals[C.id] = Math.max(save.medals[C.id] || 0, medal);
+    const [g, s, b] = P.medals;
+    const medal = t <= g ? 3 : t <= s ? 2 : t <= b ? 1 : 0;
+    if (record) save.best[id] = t;
+    save.medals[id] = Math.max(save.medals[id] || 0, medal);
     if (this.tutorial) save.tutorial = true;
     const stars = totalStars(save);
     const unlocks = [];
     for (const D of DISTRICTS) if (prevStars < D.stars && stars >= D.stars) unlocks.push(`QUARTIER DÉBLOQUÉ : ${D.name}`);
-    for (const sk of SKINS) if (prevStars < sk.stars && stars >= sk.stars) unlocks.push(`TENUE DÉBLOQUÉE : ${sk.name}`);
+    for (const sk of SHIPS) if (prevStars < sk.stars && stars >= sk.stars) unlocks.push(`VAISSEAU DÉBLOQUÉ : ${sk.name}`);
     this.persist();
-    let hasNext = this.ci < 2 || (this.di + 1 < DISTRICTS.length && stars >= DISTRICTS[this.di + 1].stars);
-    this.results = { C, time: t, medal, record, best: Math.min(prevBest, t), unlocks, hasNext, falls: this.falls };
-    if (medal > 0) setTimeout(() => this.audio.play('medal'), 500);
+    const hasNext = this.mi < 2 || (this.di + 1 < DISTRICTS.length && stars >= DISTRICTS[this.di + 1].stars);
+    this.results = { P, time: t, medal, record, best: Math.min(prevBest, t), unlocks, hasNext, kills: this.combat.kills, failed: false };
+    if (medal > 0) setTimeout(() => this.audio.play('medal'), 600);
   }
 
-  // ------------------------------------------------------------- Évènements gameplay
+  failMission(reason) {
+    if (this.state !== 'run') return;
+    this.state = 'dead';
+    this.deadT = 0;
+    this.results = { P: this.plan, failed: true, reason, time: this.runTime, kills: this.combat.kills, unlocks: [], hasNext: false };
+    this.ui.bigMsg(reason === 'escape' ? 'ÉCHAPPÉ' : 'ABATTU', '', reason === 'escape' ? 'La cible a disparu dans la ville' : 'Ton spinner est en flammes');
+    this.ui.hideHint();
+    this.audio.setEngine(0);
+    this.audio.play('fail');
+  }
+
+  // ------------------------------------------------------------- Évènements
   emit(type, d = {}) {
-    const p = this.player;
+    const sh = this.ship;
     switch (type) {
-      case 'jump':
-        this.audio.play('jump');
-        this.dust(p.x, p.y, p.z, 5, [200, 210, 255]);
-        this.haptic(6);
+      case 'boost':
+        this.audio.play('boost');
+        this.haptic(12);
+        this.shake = Math.max(this.shake, 0.25);
+        this.ringAt(sh.x, sh.y, sh.z, [255, 255, 255], 18, 0.3);
         break;
-      case 'land':
-        if (!d.soft) {
-          this.audio.play('land', d);
-          this.dust(p.x, p.y, p.z, 6 + Math.min(10, d.h / 4), [190, 200, 240]);
-          if (d.h > 12) this.haptic(12);
+      case 'flip':
+        this.audio.play('flip');
+        this.haptic([8, 30, 8]);
+        this.ui.callout('VOLTE-FACE');
+        break;
+      case 'graze':
+        this.audio.play('graze');
+        this.haptic(6);
+        this.ui.callout('FRÔLEMENT', '#ffb347');
+        break;
+      case 'crashwall':
+        this.audio.play('wall');
+        this.shake = 0.8;
+        this.sparks(d.x, d.y, sh.z + 2, 14, [255, 200, 120]);
+        this.haptic(40);
+        break;
+      case 'hurt':
+        this.hurt = Math.min(1, this.hurt + 0.5);
+        this.shake = Math.max(this.shake, 0.45);
+        this.audio.play('hurt');
+        this.haptic(25);
+        break;
+      case 'dead':
+        this.combat.explode(sh.x, sh.y, sh.z, 2, [255, 120, 60]);
+        this.shake = 1.4;
+        this.glitch = 0.6;
+        this.haptic([60, 40, 120]);
+        this.failMission('dead');
+        break;
+      case 'dodge':
+        this.ui.callout('ESQUIVE', '#05d9e8');
+        sh.special = Math.min(100, sh.special + 4);
+        break;
+      case 'ram':
+        this.audio.play('wall');
+        this.shake = 0.7;
+        break;
+      case 'shoot':
+        this.audio.play('shoot');
+        break;
+      case 'eshoot':
+        if (d.e && d.e.dist < 220) this.audio.play('eshoot', { big: d.big });
+        break;
+      case 'missiles':
+        this.audio.play('missiles');
+        this.haptic([10, 20, 10, 20, 10]);
+        this.ui.callout('MISSILES', '#ffb347');
+        break;
+      case 'kill': {
+        const e = d.e;
+        if (this.state === 'run' && (e.type === 'drone' || e.type === 'interceptor')) {
+          this.ui.callout(e.type === 'drone' ? 'DRONE ABATTU' : 'INTERCEPTEUR ABATTU', '#ff2a6d');
+          this.haptic(15);
         }
         break;
-      case 'roll':
-        this.audio.play('roll');
-        this.dust(p.x, p.y, p.z, 14, [190, 200, 240]);
-        this.haptic(18);
-        break;
-      case 'hardland':
-        this.audio.play('hardland');
-        this.shake = 0.9;
-        this.dust(p.x, p.y, p.z, 24, [200, 200, 230]);
-        this.haptic(50);
-        this.ui.callout('RÉCEPTION DURE', '#ff6b81');
-        break;
-      case 'slide':
-        this.audio.play('slide');
-        this.sparks(p.x, p.y, p.z + 0.5, 6, [255, 200, 120]);
-        break;
-      case 'vault':
-        this.audio.play('vault');
-        this.haptic(8);
-        break;
-      case 'climb':
-        this.audio.play('climb');
-        this.haptic([8, 40, 8]);
-        break;
-      case 'bump':
-        this.audio.play('bump');
-        this.shake = 0.5;
-        this.haptic(30);
-        if (d.climbable) this.hintOnce('climb', true);
-        break;
-      case 'blocked':
-        if (d.climbable) this.hintOnce('climb', true);
-        break;
-      case 'zap':
-        this.audio.play('zap');
-        this.shake = 0.6;
-        this.glitch = Math.max(this.glitch, 0.35);
-        this.sparks(d.x, d.y, d.z, 18, [255, 60, 110]);
-        this.haptic([20, 30, 20]);
-        this.ui.callout('ZAP !', '#ff2a6d');
-        break;
-      case 'flow': {
-        this.flowCombo = (this.flowCombo || 0) + 1;
-        this.audio.play('flow', { n: [0, 3, 5, 7, 10, 12][Math.min(5, this.flowCombo - 1)] });
-        this.ui.callout(d.label);
-        clearTimeout(this.comboTO);
-        this.comboTO = setTimeout(() => (this.flowCombo = 0), 2500);
-        if (this.tutorial) this.clearSlow();
-        break;
       }
+      case 'explode':
+        this.audio.play('explode', { size: d.size });
+        if (Math.hypot(d.x - sh.x, d.y - sh.y) < 200) this.shake = Math.max(this.shake, 0.3 * d.size);
+        if (d.size >= 2) this.flash = Math.max(this.flash, 0.6);
+        break;
+      case 'mine':
+        this.audio.play('mine');
+        break;
+      case 'ringshot':
+        this.audio.play('ringshot');
+        break;
+      case 'wave':
+        this.ui.callout('ESCADRILLE EN APPROCHE', '#ff2a6d');
+        this.audio.play('warn');
+        break;
     }
   }
 
   onGesture(kind) {
-    if (this.state !== 'run' || !this.tutorial) return;
-    if (this.waitFor === kind) this.clearSlow();
+    if (this.state === 'run' && this.tutorial && this.waitFor === kind) {
+      this.slowT = 0;
+      this.waitFor = null;
+    }
   }
 
-  clearSlow() {
-    this.slowT = 0;
-    this.waitFor = null;
-  }
-
-  hintOnce(kind, force = false) {
-    const max = this.tutorial ? 3 : 1;
-    const n = this.hintsShown[kind] || 0;
-    if (n >= max) return;
-    if (!this.tutorial && !force && this.save.tutorial) return;
-    if (this.hintCool > 0) return;
-    this.hintsShown[kind] = n + 1;
-    this.hintCool = 2.5;
+  hintOnce(kind) {
+    if (this.hintsShown[kind] || this.hintCool > 0) return;
+    if (!this.tutorial && this.save.tutorial && kind !== 'missile') return;
+    this.hintsShown[kind] = true;
+    this.hintCool = 3;
     const H = {
-      steer: ['⇆', 'Glisse ← → pour tourner'],
-      jump: ['●', 'Touche l’écran pour sauter'],
-      slide: ['↓', 'Glisse ↓ pour passer sous le laser'],
-      climb: ['↑', 'Glisse ↑ pour escalader'],
+      steer: ['⇆', 'Glisse ← → pour piloter'],
+      boost: ['●', 'Touche : boost, invincible pendant le boost'],
+      missile: ['↑', 'Jauge pleine : glisse ↑ pour les missiles'],
+      flip: ['↓', 'Glisse ↓ pour faire volte-face'],
+      graze: ['≋', 'Frôle les tours pour recharger le boost'],
     }[kind];
     this.ui.showHint(H[0], H[1]);
-    if (this.tutorial && n === 0 && kind !== 'steer') {
-      // Ralenti le temps de comprendre le geste
-      this.slowT = 1.3;
+    if (this.tutorial && kind !== 'steer' && kind !== 'graze') {
+      this.slowT = 1.4;
       this.waitFor = kind;
     }
   }
 
-  dust(x, y, z, n, col) {
-    for (let i = 0; i < n; i++) {
-      const a = Math.random() * TAU, s = 6 + Math.random() * 14;
-      this.particles.push({ x, y, z: z + 0.5, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: 4 + Math.random() * 8, g: 30, life: 0.45, max: 0.45, size: 1, css: rgb(col, 0.8) });
-    }
+  ringAt(x, y, z, col, r1, max) {
+    this.combat.rings.push({ x, y, z, r0: 4, r1, t: 0, max, col });
   }
   sparks(x, y, z, n, col) {
+    const css = rgb(col);
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * TAU, s = 20 + Math.random() * 40;
-      this.particles.push({ x, y, z, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: 10 + Math.random() * 30, g: 120, life: 0.5, max: 0.5, size: 1, css: rgb(col) });
+      const a = Math.random() * TAU, s = 20 + Math.random() * 50;
+      this.particles.push({ x, y, z, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: (Math.random() - 0.5) * 30, g: 30, life: 0.35, max: 0.35, size: 1, css });
     }
   }
 
@@ -380,97 +434,95 @@ class Game {
   }
 
   update(rdt) {
-    const cam = this.renderer.cam;
     const city = this.city;
     this.hintCool = (this.hintCool || 0) - rdt;
     this.shake = Math.max(0, this.shake - rdt * 2.5);
-    this.glitch = Math.max(0, this.glitch - rdt * 1.6);
+    this.glitch = Math.max(0, this.glitch - rdt * 1.4);
     this.flash = Math.max(0, this.flash - rdt * 3);
-    // Ralenti (tutoriel / arrivée)
+    this.hurt = Math.max(0, this.hurt - rdt * 2);
     if (this.slowT > 0) {
       this.slowT -= rdt;
       this.timeScale = lerp(this.timeScale, 0.3, Math.min(1, rdt * 10));
     } else if (this.state !== 'finish') this.timeScale = lerp(this.timeScale, 1, Math.min(1, rdt * 6));
-    const dt = rdt * this.timeScale;
+    const dt = this.state === 'paused' ? 0 : rdt * this.timeScale;
+    this.time += dt;
 
     if (this.state !== 'paused') {
       city.updateTraffic(dt);
       city.updateHolos(dt);
-      // Éclairs
       if (this.D.lightning) {
         this.lightningT -= rdt;
         if (this.lightningT <= 0) {
           this.flash = 1;
           this.audio.play('thunder');
-          this.lightningT = 9 + Math.random() * 16;
-          setTimeout(() => (this.flash = 0.7), 120);
+          this.lightningT = 10 + Math.random() * 16;
         }
       }
       for (let i = this.particles.length - 1; i >= 0; i--) {
         const p = this.particles[i];
         p.life -= dt;
-        if (p.life <= 0) { this.particles.splice(i, 1); continue; }
+        if (p.life <= 0 || p.z < 0) { this.particles.splice(i, 1); continue; }
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vz -= p.g * dt;
-        p.vx *= 0.96; p.vy *= 0.96;
+        const k = p.debris ? 0.99 : 0.95;
+        p.vx *= k; p.vy *= k;
       }
     }
 
+    const c = this.combat;
     const view = {
-      city, player: this.player, ghost: this.ghost, showPlayer: false, playerModel: this.playerModel,
-      ghostModel: this.ghostModel, skinCol: this.skinCol, particles: this.particles, trail: null,
-      beacon: this.beacon, shake: this.shake, glitch: this.glitch, flash: this.flash, speedFx: 0, forward: 0, camSpin: 0, trailAlpha: 0,
+      city, ship: this.ship, showShip: false, shipModel: this.shipModel, shipCol: this.shipCol,
+      enemies: c.enemies, bullets: c.bullets, missiles: c.missiles, mines: c.mines, rings: c.rings,
+      particles: this.particles, trails: null, beacon: this.beacon, lock: null,
+      shake: this.shake, glitch: this.glitch, flash: this.flash, hurt: this.hurt, speedFx: 0, forward: 0, camSpin: 0,
     };
 
     if (this.state === 'menu') {
       this.updateMenuCam(rdt);
-      if (this.ui.current === 'wardrobe') this.ui.tickPreviews(performance.now() / 1000);
+      if (this.ui.current === 'hangar') this.ui.tickPreviews(performance.now() / 1000);
     } else if (this.state === 'intro') {
       this.updateIntro(rdt);
-      view.showPlayer = true;
+      view.showShip = true;
     } else if (this.state === 'count') {
       this.updateCount(rdt);
-      view.showPlayer = true;
-    } else if (this.state === 'run' || this.state === 'fail' || this.state === 'finish') {
+      view.showShip = true;
+    } else if (['run', 'dead', 'finish'].includes(this.state)) {
       this.updateRun(dt, rdt, view);
-      view.showPlayer = true;
     } else if (this.state === 'paused') {
-      view.showPlayer = true;
+      view.showShip = true;
+      view.trails = this.trails;
     } else if (this.state === 'results') {
       this.updateMenuCam(rdt, true);
-      view.showPlayer = true;
     }
-    if (this.state !== 'run' && this.state !== 'finish' && this.state !== 'fail') this.input.read(rdt);
+    if (!['run', 'dead', 'finish', 'count'].includes(this.state)) this.input.read(rdt);
     this.renderer.render(view, this.state === 'paused' ? 0 : rdt);
   }
 
-  updateMenuCam(dt, orbitPlayer = false) {
-    const cam = this.renderer.cam;
-    const m = this.menuCam;
+  updateMenuCam(dt, orbitShip = false) {
+    const cam = this.renderer.cam, m = this.menuCam, city = this.city;
     m.t += dt;
-    const city = this.city;
-    const f = orbitPlayer ? this.player : m.focus || { x: city.size / 2, y: city.size / 2, z: city.D.hMax };
-    const tx = f.x, ty = f.y;
-    cam.a += dt * 0.12;
-    cam.x = lerp(cam.x, tx + Math.cos(cam.a) * 30, Math.min(1, dt * 1.5));
-    cam.y = lerp(cam.y, ty + Math.sin(cam.a) * 30, Math.min(1, dt * 1.5));
-    cam.z = lerp(cam.z, f.z + 10, Math.min(1, dt * 1.5));
-    cam.zoom = lerp(cam.zoom, orbitPlayer ? 0.95 : 0.8, Math.min(1, dt * 2));
-    this.renderer.anchorY = lerp(this.renderer.anchorY, 0.58, Math.min(1, dt * 2));
+    const f = orbitShip ? this.ship : m.focus || { x: city.size / 2, y: city.size / 2 };
+    cam.a += dt * 0.1;
+    cam.x = lerp(cam.x, f.x + Math.cos(cam.a) * 25, Math.min(1, dt * 1.5));
+    cam.y = lerp(cam.y, f.y + Math.sin(cam.a) * 25, Math.min(1, dt * 1.5));
+    cam.z = lerp(cam.z, city.cruise, Math.min(1, dt * 1.5));
+    cam.zoom = lerp(cam.zoom, 0.8, Math.min(1, dt * 2));
+    this.renderer.anchorY = lerp(this.renderer.anchorY, 0.5, Math.min(1, dt * 2));
   }
 
   updateIntro(dt) {
-    const I = this.intro, cam = this.renderer.cam, p = this.player;
+    const I = this.intro, cam = this.renderer.cam, sh = this.ship;
     I.t += dt;
     const k = clamp(I.t / I.dur, 0, 1);
-    const e = k < 0.35 ? 0 : (k - 0.35) / 0.65;
+    const e = k < 0.4 ? 0 : (k - 0.4) / 0.6;
     const s = e * e * (3 - 2 * e);
-    cam.x = lerp(I.from.x, p.x, s);
-    cam.y = lerp(I.from.y, p.y, s);
-    cam.z = lerp(I.from.z + 20, p.z, s);
-    cam.zoom = lerp(0.62, 1, s);
-    cam.a = I.a0 + (1 - s) * 0.6;
-    this.renderer.anchorY = lerp(0.5, 0.68, s);
-    if (k < 0.35) this.ui.bigMsg(this.contract.name.toUpperCase(), '', 'LIVRAISON ICI');
+    const fx = Math.cos(sh.a), fy = Math.sin(sh.a);
+    cam.x = lerp(I.from.x, sh.x + fx * 28, s);
+    cam.y = lerp(I.from.y, sh.y + fy * 28, s);
+    cam.z = this.city.cruise;
+    cam.zoom = lerp(0.62, 0.92, s);
+    cam.a = sh.a + (1 - s) * 0.7;
+    this.renderer.anchorY = lerp(0.5, 0.62, s);
+    if (k < 0.4) this.ui.bigMsg(this.plan.name.toUpperCase(), '', this.plan.type === 'hunt' ? 'TA CIBLE' : this.plan.type === 'escape' ? 'PREMIÈRE BALISE' : 'LE CROISEUR');
     else this.ui.bigMsg('');
     if (k >= 1) {
       this.state = 'count';
@@ -489,10 +541,10 @@ class Game {
       this.ui.bigMsg(String(n));
       this.audio.play('count');
     }
-    // On peut déjà orienter le coureur pendant le décompte
     const inp = this.input.read(dt);
-    this.player.heading += inp.steer;
-    this.followCam(dt, 1);
+    this.ship.ta += inp.steer;
+    this.ship.a += angDiff(this.ship.a, this.ship.ta) * Math.min(1, dt * 8);
+    this.followCam(dt, true);
     this.ui.updateHud(this);
     if (this.countT <= 0) {
       this.state = 'run';
@@ -503,149 +555,131 @@ class Game {
     }
   }
 
-  followCam(dt, snap = 0) {
-    const cam = this.renderer.cam, p = this.player;
-    const k = snap ? 1 : Math.min(1, dt * 7);
+  followCam(dt, snap = false) {
+    const cam = this.renderer.cam, sh = this.ship;
     const prevA = cam.a;
-    cam.a += angDiff(cam.a, p.heading) * k;
+    cam.a += angDiff(cam.a, sh.a) * (snap ? 1 : Math.min(1, dt * 4.5));
     this.camSpin = dt > 0 ? angDiff(prevA, cam.a) / dt : 0;
-    cam.x = lerp(cam.x, p.x, snap ? 1 : Math.min(1, dt * 12));
-    cam.y = lerp(cam.y, p.y, snap ? 1 : Math.min(1, dt * 12));
-    const tz = p.grounded || p.state === 'climb' ? p.z : Math.max(p.z, (p.peakZ + p.z) / 2 - 6);
-    cam.z = lerp(cam.z, tz, snap ? 1 : Math.min(1, dt * 5));
-    const zt = 1 - 0.11 * clamp((p.v - 54) / 26, 0, 1);
-    cam.zoom = lerp(cam.zoom, zt, Math.min(1, dt * 2));
-    this.renderer.anchorY = lerp(this.renderer.anchorY, 0.68, Math.min(1, dt * 3));
+    // La caméra regarde devant le vaisseau
+    const look = 26 + (sh.v - BASE_SPEED) * 0.25;
+    const tx = sh.x + Math.cos(sh.a) * look, ty = sh.y + Math.sin(sh.a) * look;
+    const k = snap ? 1 : Math.min(1, dt * 6);
+    cam.x = lerp(cam.x, tx, k);
+    cam.y = lerp(cam.y, ty, k);
+    cam.z = lerp(cam.z, this.city.cruise, k);
+    const zt = 0.92 - 0.12 * clamp((sh.v - BASE_SPEED) / 70, 0, 1);
+    cam.zoom = lerp(cam.zoom, zt, Math.min(1, dt * 2.5));
+    this.renderer.anchorY = lerp(this.renderer.anchorY, 0.62, Math.min(1, dt * 3));
   }
 
   updateRun(dt, rdt, view) {
-    const p = this.player, C = this.contract, city = this.city;
-    const inp = this.input.read(rdt);
+    const sh = this.ship, P = this.plan, c = this.combat;
+    const raw = this.input.read(rdt);
+    const inp = this.state === 'run' ? raw : { steer: 0, boost: false, flip: false, missile: false };
+    if (this.state === 'run') this.runTime += dt;
+    sh.update(dt, inp, this.city, this);
+    c.update(dt, sh, inp);
+    this.audio.setEngine(sh.dead ? 0 : 0.4 + 0.6 * clamp(sh.v / 150, 0, 1));
+    this.audio.setIntensity(clamp(c.alive.filter((e) => e.dist < 220).length / 3, 0, 1));
+
     if (this.state === 'run') {
-      this.runTime += dt;
-      p.update(dt, inp, city, this);
-      this.ui.setGoal(C, this.runTime);
-      // Pas
-      if (p.grounded && p.state === 'run' && p.v > 10) {
-        const step = Math.floor(p.dist / 6.2);
-        if (step !== this.lastStep) { this.lastStep = step; this.audio.play('step'); }
+      this.ui.setGoal(P.medals, this.runTime);
+      this.missionLogic();
+      if (this.state === 'run') this.tutorialLogic();
+    } else if (this.state === 'dead') {
+      this.deadT += rdt;
+      if (this.deadT > 2) {
+        this.state = 'results';
+        this.ui.setHud(false);
+        this.ui.bigMsg('');
+        this.ui.showResults(this.results);
       }
-      // Enregistrement du fantôme
-      this.recT += dt;
-      while (this.recT >= GHOST_DT) {
-        this.recT -= GHOST_DT;
-        this.recording.push([+p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1), +p.heading.toFixed(2), POSE_CODE[p.pose()] ?? 0, +p.dist.toFixed(1)]);
-      }
-      // Indices contextuels
-      this.scanHints();
-      // Chute dans la rue
-      if (!p.grounded && p.state !== 'climb' && p.z < 1.5) this.fail();
-      // Arrivée
-      if (p.grounded && Math.hypot(p.x - C.dx, p.y - C.dy) < 11 && Math.abs(p.z - C.dz) < 3) {
-        this.state = 'finish';
-        this.finishT = 0;
-        this.finish();
-        this.audio.play('finish');
-        this.haptic([30, 60, 30, 60, 80]);
-        this.ui.bigMsg('LIVRÉ !', 'go', fmtTime(this.runTime));
-        this.sparks(C.dx, C.dy, C.dz + 2, 40, this.beacon.col);
-        this.ui.hideHint();
-      }
-    } else if (this.state === 'fail') {
-      this.failT -= rdt;
-      this.glitch = Math.max(this.glitch, 0.6);
-      if (this.failT <= 0) this.respawn();
     } else if (this.state === 'finish') {
       this.finishT += rdt;
-      this.timeScale = lerp(this.timeScale, 0.25, Math.min(1, rdt * 5));
-      p.v *= 1 - rdt * 3;
-      p.update(dt, { steer: 0, jump: false, slide: false, climb: false }, city, this);
-      if (this.finishT > 1.6) {
+      this.timeScale = lerp(this.timeScale, 0.3, Math.min(1, rdt * 4));
+      if (this.finishT > 1.8) {
         this.state = 'results';
         this.ui.setHud(false);
         this.ui.bigMsg('');
         this.timeScale = 1;
+        this.audio.setEngine(0);
         this.ui.showResults(this.results);
       }
     }
-    if (this.ghost) this.ghost.at(this.runTime);
-    this.audio.setFlow(p.flow);
 
-    // Traînée lumineuse
-    this.trailT = (this.trailT || 0) + rdt;
-    if (this.trailT > 0.025) {
+    // Traînées lumineuses des deux nacelles arrière
+    this.trailT = (this.trailT || 0) + dt;
+    if (this.trailT > 0.02 && !sh.dead) {
       this.trailT = 0;
-      this.trail.push({ x: p.x, y: p.y, z: p.z - (p.pose() === 'slide' ? 5 : 0) });
-      if (this.trail.length > 28) this.trail.shift();
+      const fx = Math.cos(sh.a), fy = Math.sin(sh.a);
+      this.trails.forEach((t, i) => {
+        const side = i ? 6 : -6;
+        t.pts.push({ x: sh.x - fx * 9 - fy * side, y: sh.y - fy * 9 + fx * side, z: sh.z + 1 });
+        if (t.pts.length > 34) t.pts.shift();
+        t.alpha = sh.boosting ? 1 : 0.55;
+        t.w = sh.boosting ? 3 : 1.6;
+      });
     }
-    this.followCam(dt);
-    view.trail = this.trail;
-    view.trailAlpha = 0.18 + 0.75 * p.flow;
-    view.speedFx = clamp((p.v - 60) / 22, 0, 1);
-    view.forward = p.v * 2.2;
+    if (!sh.dead) this.followCam(dt);
+    view.showShip = true;
+    view.trails = this.trails;
+    view.lock = c.lock;
+    view.speedFx = clamp((sh.v - BASE_SPEED - 10) / 50, 0, 1);
+    view.forward = sh.v * 1.4;
     view.camSpin = this.camSpin || 0;
-    view.shake = this.shake;
-    view.glitch = this.glitch;
+    view.beacon = this.beacon;
     if (this.state !== 'results') this.ui.updateHud(this);
   }
 
-  scanHints() {
-    const p = this.player, city = this.city;
-    this.scanT = (this.scanT || 0) - 1 / 60;
-    if (this.scanT > 0) return;
-    this.scanT = 0.1;
-    if (!p.grounded) return;
-    const fx = Math.cos(p.heading), fy = Math.sin(p.heading);
-    // Vide devant ?
-    for (const d of [7, 12]) {
-      const s = city.surfaceBelow(p.x + fx * d, p.y + fy * d, p.z + 2.6);
-      if (!s || s.z1 < p.z - 8) {
-        if (this.tutorial) this.hintOnce('jump');
-        break;
+  missionLogic() {
+    const P = this.plan, sh = this.ship;
+    let done = false;
+    if (P.type === 'hunt') {
+      const t = this.objective;
+      if (t.dead) done = true;
+      else if (t.escapeT > 7) return this.failMission('escape');
+    } else if (P.type === 'escape') {
+      const b = this.beacon;
+      if (b && Math.hypot(sh.x - b.x, sh.y - b.y) < b.r + 6) {
+        this.cp++;
+        this.audio.play('checkpoint');
+        this.haptic([15, 30, 15]);
+        this.ringAt(b.x, b.y, b.z, b.col, 50, 0.6);
+        sh.energy = 100;
+        if (this.cp >= P.checkpoints.length) done = true;
+        else {
+          this.ui.callout(`BALISE ${this.cp}/${P.checkpoints.length}`, '#05d9e8');
+          this.setBeacon();
+        }
       }
+    } else {
+      const gsh = this.objective;
+      if (gsh.dead) done = true;
+      else if (gsh.phase >= 2) this.combat.wanted = { drones: 1 + P.level, interceptors: 0, every: 8 };
     }
-    // Laser devant ?
-    for (const L of city.lasers) {
-      if (L.b !== (p.ground && p.ground.b)) continue;
-      const vert = L.ax === L.bx;
-      const ahead = vert ? (L.ax - p.x) * Math.sign(fx || 1) : (L.ay - p.y) * Math.sign(fy || 1);
-      const along = vert ? Math.abs(fx) : Math.abs(fy);
-      if (ahead > 0 && ahead < 16 && along > 0.35) this.hintOnce('slide', !this.save.tutorial);
+    if (done) {
+      this.state = 'finish';
+      this.finishT = 0;
+      this.beacon = null;
+      this.complete();
+      this.audio.play('finish');
+      this.haptic([30, 60, 30, 60, 80]);
+      this.ui.bigMsg(P.type === 'escape' ? 'EXTRACTION !' : 'CIBLE DÉTRUITE', 'go', fmtTime(this.runTime));
+      this.ui.hideHint();
+      // Les poursuivants restants explosent pour le final
+      for (const e of this.combat.enemies) if (!e.dead) this.combat.hit(e, 999, sh);
     }
   }
 
-  fail() {
-    this.state = 'fail';
-    this.failT = 0.75;
-    this.falls++;
-    this.audio.play('fail');
-    this.haptic([40, 40, 80]);
-    this.runTime += 1.5;
-    this.ui.callout('+1.5 s', '#ff6b81');
-    this.player.flow *= 0.4;
-  }
-
-  respawn() {
-    const p = this.player;
-    const now = p.time;
-    let pick = null;
-    for (let i = p.safe.length - 1; i >= 0; i--) {
-      if (now - p.safe[i].t > 1.1) { pick = p.safe[i]; break; }
-    }
-    if (!pick) pick = p.safe[0] || { x: this.contract.sx, y: this.contract.sy, z: this.contract.sz, h: p.heading };
-    const flow = p.flow;
-    const safe = p.safe.filter((s) => s.t <= pick.t);
-    p.reset(pick.x, pick.y, pick.z, pick.h, 40);
-    p.flow = flow;
-    p.safe = safe;
-    p.time = now;
-    const cam = this.renderer.cam;
-    cam.x = p.x; cam.y = p.y; cam.z = p.z; cam.a = p.heading;
-    this.trail.length = 0;
-    this.state = 'run';
-    this.glitch = 0.4;
-    this.input.clear();
+  tutorialLogic() {
+    const sh = this.ship, c = this.combat;
+    if (sh.special >= 100 && c.alive.length) this.hintOnce('missile');
+    if (!this.tutorial) return;
+    const t = this.runTime;
+    if (t > 4 && c.bullets.some((b) => b.enemy && Math.hypot(b.x - sh.x, b.y - sh.y) < 60)) this.hintOnce('boost');
+    if (t > 9) this.hintOnce('graze');
+    if (t > 18) this.hintOnce('flip');
   }
 }
 
-window.game = new Game();
+if (!window.__NO_BOOT__) window.game = new Game();

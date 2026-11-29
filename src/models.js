@@ -1,141 +1,145 @@
 // Modèles voxel construits en code puis convertis en piles de tranches.
+// eslint-disable-next-line no-unused-vars
 import { buildStack } from './stack.js';
 import { hex, shade, mix, hash3 } from './util.js';
 
-export const SKINS = [
-  { id: 'courier', name: 'Coursier', stars: 0, jacket: '#2b3a5c', trim: '#05d9e8', visor: '#05d9e8', pants: '#1b1b26', hair: '#141018', skin: '#c99a7a', pack: '#ff2a6d', trail: '#05d9e8' },
-  { id: 'samurai', name: 'Samouraï', stars: 3, jacket: '#a01d33', trim: '#ffc857', visor: '#ffc857', pants: '#22141a', hair: '#1b1b1b', skin: '#d8a988', pack: '#ffc857', trail: '#ff3355' },
-  { id: 'netrunner', name: 'Netrunner', stars: 6, jacket: '#3d1f63', trim: '#39ff88', visor: '#39ff88', pants: '#161022', hair: '#d300c5', skin: '#b98a6e', pack: '#39ff88', trail: '#39ff88' },
-  { id: 'replicant', name: 'Réplicant', stars: 10, jacket: '#6e5439', trim: '#ffb347', visor: '#ff7b00', pants: '#2a2018', hair: '#3a2a1a', skin: '#d9b49a', pack: '#ff7b00', trail: '#ff9e2c', coat: true },
-  { id: 'chrome', name: 'Chrome', stars: 15, jacket: '#9aa7b8', trim: '#ffffff', visor: '#9be7ff', pants: '#3c4452', hair: '#e8eef5', skin: '#a7b4c4', pack: '#9be7ff', trail: '#e8f6ff' },
-  { id: 'oni', name: 'Oni', stars: 21, jacket: '#141418', trim: '#ff2a6d', visor: '#ff2a6d', pants: '#0b0b0e', hair: '#ff2a6d', skin: '#8a6a5a', pack: '#ff2a6d', trail: '#ff2a6d', coat: true },
-  { id: 'legend', name: 'Légende', stars: 27, jacket: '#c9a227', trim: '#fff2a8', visor: '#ffffff', pants: '#3a2e0a', hair: '#fff2a8', skin: '#e0b48e', pack: '#ffffff', trail: 'rainbow' },
+export const SHIPS = [
+  { id: 'spinner', name: 'Spinner', stars: 0, hull: '#5a647c', dark: '#1c2130', trim: '#05d9e8', glass: '#7ad7ff', engine: '#05d9e8', trail: '#05d9e8', police: true },
+  { id: 'kanji', name: 'Kanji', stars: 3, hull: '#b3182f', dark: '#2a0c12', trim: '#ffc857', glass: '#ffb347', engine: '#ff3355', trail: '#ff3355' },
+  { id: 'netrunner', name: 'Netrunner', stars: 6, hull: '#3d1f63', dark: '#150a24', trim: '#39ff88', glass: '#39ff88', engine: '#39ff88', trail: '#39ff88' },
+  { id: 'ambre', name: 'Taxi ambre', stars: 10, hull: '#e0a030', dark: '#3a2a10', trim: '#ff7b00', glass: '#ffe2a8', engine: '#ff9e2c', trail: '#ff9e2c' },
+  { id: 'chrome', name: 'Chrome', stars: 15, hull: '#9aa7b8', dark: '#3c4452', trim: '#ffffff', glass: '#9be7ff', engine: '#e8f6ff', trail: '#e8f6ff' },
+  { id: 'oni', name: 'Oni', stars: 21, hull: '#141418', dark: '#060608', trim: '#ff2a6d', glass: '#ff2a6d', engine: '#ff2a6d', trail: '#ff2a6d' },
+  { id: 'legend', name: 'Légende', stars: 27, hull: '#c9a227', dark: '#3a2e0a', trim: '#fff2a8', glass: '#ffffff', engine: '#ffffff', trail: 'rainbow' },
 ];
 
-// ---------------------------------------------------------------- Coureur
-const RW = 11, RC = 5; // empreinte 11x11, centre (5,5), avant = +x
-
-function runnerFn(sk, pose) {
-  const J = hex(sk.jacket), JL = shade(J, 1.35), JD = shade(J, 0.7);
-  const T = hex(sk.trim), V = hex(sk.visor), P = hex(sk.pants), H = hex(sk.hair);
-  const S = hex(sk.skin), K = hex(sk.pack), KD = shade(K, 0.35), B = [22, 20, 26];
-
-  if (pose.slide) {
-    return (x, y, z) => {
-      // Jambes tendues vers l'avant, buste couché, tête en arrière.
-      if (z <= 1 && (y === 4 || y === 6) && x >= 6 && x <= 9) return z === 0 && x === 9 ? B : P;
-      if (z === 0 && x === 10 && (y === 4 || y === 6)) return B;
-      if (z >= 1 && z <= 3 && x >= 2 && x <= 5 && y >= 3 && y <= 7) {
-        if (z === 3 && y === 5) return T;
-        return z === 3 ? JL : J;
-      }
-      if (z >= 2 && z <= 4 && x >= 0 && x <= 1 && y >= 4 && y <= 6) {
-        if (z === 4) return H;
-        if (x === 1 && z === 3) return V;
-        return S;
-      }
-      if (z === 0 && x === 3 && y === 1) return S; // main qui frotte le sol
-      if (z === 0 && x === 3 && y === 2) return J;
-      if (z === 2 && x === 5 && y === 8) return J;
-      if (z === 2 && x === 2 && y === 5) return K;
-      return null;
-    };
-  }
-
+// ---------------------------------------------------------------- Vaisseaux
+// Spinner : avant = +x, empreinte 22 x 14, 8 tranches.
+function spinnerFn(sk) {
+  const H = hex(sk.hull), HL = shade(H, 1.18), HD = shade(H, 0.72), D = hex(sk.dark);
+  const T = hex(sk.trim), G = hex(sk.glass), GD = shade(G, 0.55), E = hex(sk.engine);
   return (x, y, z) => {
-    const leg = pose.leg || 0, arm = pose.arm || 0;
-    const footZ = pose.tuck ? 2 : 0;
-    // Jambes
-    if (z >= footZ && z <= 4) {
-      for (let k = 0; k < 2; k++) {
-        const ly = k === 0 ? 4 : 6;
-        const sw = k === 0 ? leg : -leg;
-        if (y !== ly) continue;
-        const t = (4 - z) / Math.max(1, 4 - footZ);
-        const lx = Math.round(RC + sw * t + (pose.tuck ? 1 : 0));
-        if (x === lx) return z === footZ ? B : P;
-      }
-      if (sk.coat && z >= 2 && x >= 3 && x <= 4 && y >= 3 && y <= 7) return JD; // pan de manteau
-      if (z <= 4) return null;
+    const cy = 6.5, dy = Math.abs(y - cy);
+    // Demi-largeur de la coque selon la position (nez effilé, arrière large)
+    const w = x < 3 ? 3.2 + x * 0.6 : x < 14 ? 5 : 5 - (x - 14) * 0.62;
+    const inHull = x >= 0 && x <= 21 && dy <= w;
+    // Nacelles de propulsion aux quatre coins
+    const pod = (x >= 1 && x <= 5 || x >= 13 && x <= 17) && dy >= 5.5 && dy <= 6.6;
+    if (z === 0) {
+      if (pod) return (x === 1 || x === 13) ? E : D;
+      return inHull && dy <= w - 1.5 && x >= 2 && x <= 18 ? D : null;
     }
-    // Buste
-    if (z >= 5 && z <= 9) {
-      if (x >= 4 && x <= 6 && y >= 3 && y <= 7) {
-        if (x === 6 && y === 5) return T;
-        if (z === 9 && (y === 3 || y === 7)) return T;
-        return z === 9 ? JL : x === 4 ? JD : J;
-      }
-      // Sac de livraison lumineux
-      if (x === 3 && y >= 4 && y <= 6 && z <= 8) return z === 7 ? K : KD;
-      // Bras
-      for (let k = 0; k < 2; k++) {
-        const ay = k === 0 ? 2 : 8;
-        if (y !== ay) continue;
-        if (pose.climb) {
-          if (z >= 8 && x === 6) return J;
-          continue;
-        }
-        const sw = k === 0 ? -arm : arm;
-        const ax = Math.round(RC + sw * (8 - z) / 3);
-        if (x === ax && z <= 8) return z === 5 ? S : J;
-      }
+    if (z === 1) {
+      if (pod) return x === 5 || x === 17 ? T : HD;
+      if (!inHull) return null;
+      if (x === 0 && dy <= 2) return E;
+      return dy > w - 1 ? HD : H;
+    }
+    if (z === 2) {
+      if (pod) return x === 5 || x === 17 ? T : H;
+      if (!inHull) return null;
+      if (dy > w - 1) return T; // liseré néon latéral
+      if (x >= 19 && dy <= 1.5) return [255, 250, 225]; // phares
+      return H;
+    }
+    if (z === 3) {
+      if (!inHull || dy > w - 0.5) return null;
+      if (x >= 8 && x <= 15 && dy <= 3.2) return x === 15 ? G : GD;
+      return x < 3 ? HD : HL;
+    }
+    if (z === 4) {
+      if (x >= 8 && x <= 14 && dy <= 2.6) return x >= 12 ? G : GD;
+      if (x >= 2 && x <= 7 && dy <= 3) return HL;
       return null;
     }
-    if (pose.climb && z >= 10 && z <= 12 && x === 6 && (y === 2 || y === 8)) return z === 12 ? S : J;
-    // Tête
-    if (z >= 10 && z <= 12) {
-      if (x >= 4 && x <= 6 && y >= 4 && y <= 6) {
-        if (z === 12) return H;
-        if (x === 6 && z === 11) return V;
-        if (z === 10 && x !== 5) return null;
-        return S;
-      }
-      if (x === 3 && y === 5 && z >= 10) return H;
+    if (z === 5) {
+      if (x >= 9 && x <= 12 && dy <= 1.8) return shade(G, 1.2);
+      if (sk.police && x === 6 && dy <= 2.2) return y < cy ? [255, 40, 60] : [60, 120, 255];
+      if (x >= 3 && x <= 7 && dy <= 2) return HL;
       return null;
     }
-    if (z === 13 && x >= 4 && x <= 5 && y >= 4 && y <= 6) return H;
+    if (z === 6) return x >= 3 && x <= 4 && dy <= 0.6 ? T : null; // aileron
     return null;
   };
 }
 
-const RUN_FRAMES = 6;
-function poseList() {
-  const out = {};
-  out.run = [];
-  for (let i = 0; i < RUN_FRAMES; i++) {
-    const ph = (i / RUN_FRAMES) * Math.PI * 2;
-    out.run.push({ leg: Math.sin(ph) * 2.2, arm: Math.sin(ph) * 1.6 });
-  }
-  out.idle = { leg: 0, arm: 0.3 };
-  out.air = { leg: 1, arm: -1.2, tuck: true };
-  out.slide = { slide: true };
-  out.climb = { climb: true, leg: 0.6, tuck: true };
-  return out;
+const shipCache = new Map();
+export function shipModel(sk) {
+  if (!shipCache.has(sk.id)) shipCache.set(sk.id, buildStack(22, 14, 7, spinnerFn(sk)));
+  return shipCache.get(sk.id);
 }
 
-const runnerCache = new Map();
-export function runnerModel(sk, ghostTint = null) {
-  const key = sk.id + (ghostTint ? ':' + ghostTint.join(',') : '');
-  if (runnerCache.has(key)) return runnerCache.get(key);
-  const poses = poseList();
-  const wrap = (fn) =>
-    ghostTint
-      ? (x, y, z) => {
-          const c = fn(x, y, z);
-          if (!c) return null;
-          const l = (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) / 255;
-          return [ghostTint[0] * (0.35 + l), ghostTint[1] * (0.35 + l), ghostTint[2] * (0.35 + l)].map((v) => Math.min(255, v));
+/** Modèles ennemis. */
+export function enemyModel(type, frame = 0) {
+  const key = 'enemy:' + type + ':' + frame;
+  if (M[key]) return M[key];
+  let st;
+  if (type === 'drone') {
+    // Drone de police quadrirotor
+    st = buildStack(13, 13, 5, (x, y, z) => {
+      const dx = x - 6, dy = y - 6;
+      const arm = Math.abs(Math.abs(dx) - Math.abs(dy)) <= 0.5 && Math.abs(dx) <= 5;
+      const rotor = [[-4, -4], [4, -4], [-4, 4], [4, 4]].some(([rx, ry]) => (dx - rx) ** 2 + (dy - ry) ** 2 <= 4.5);
+      if (z === 0) return Math.abs(dx) <= 1 && Math.abs(dy) <= 1 ? [255, 40, 60] : null;
+      if (z === 1) return Math.abs(dx) <= 2 && Math.abs(dy) <= 2 ? [40, 44, 56] : arm ? [70, 74, 88] : null;
+      if (z === 2) {
+        if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2) return dx === 2 && Math.abs(dy) <= 1 ? [255, 50, 70] : [210, 214, 222];
+        return arm ? [90, 94, 108] : null;
+      }
+      if (z === 3) {
+        if (rotor) {
+          const a = Math.atan2(dy, dx) * 2 + frame * 1.3;
+          return Math.sin(a * 2) > 0 ? [180, 190, 210, 200] : [80, 86, 100, 160];
         }
-      : fn;
-  const m = {
-    run: poses.run.map((p) => buildStack(RW, RW, 14, wrap(runnerFn(sk, p)))),
-    idle: buildStack(RW, RW, 14, wrap(runnerFn(sk, poses.idle))),
-    air: buildStack(RW, RW, 14, wrap(runnerFn(sk, poses.air))),
-    slide: buildStack(RW, RW, 6, wrap(runnerFn(sk, poses.slide))),
-    climb: buildStack(RW, RW, 14, wrap(runnerFn(sk, poses.climb))),
-  };
-  runnerCache.set(key, m);
-  return m;
+        return Math.abs(dx) <= 1 && Math.abs(dy) <= 1 ? [60, 120, 255] : null;
+      }
+      return null;
+    });
+  } else if (type === 'gunship') {
+    // Croiseur corporatiste : coque massive + baies lumineuses
+    st = buildStack(56, 34, 12, (x, y, z) => {
+      const cy = 16.5, dy = Math.abs(y - cy);
+      const w = x < 10 ? 8 + x * 0.9 : x < 40 ? 17 : 17 - (x - 40) * 0.9;
+      if (dy > w) return null;
+      if (z === 0) return dy < w - 2 && x > 3 && x < 50 ? ((x % 8 < 2 && dy < 10) ? [255, 120, 40] : [24, 24, 32]) : null;
+      if (z <= 3) {
+        if (x <= 1 && dy < 10) return [255, 150, 60];
+        if (dy > w - 1) return z === 2 && x % 4 < 2 ? [255, 42, 109] : [70, 74, 90];
+        return [52, 56, 70];
+      }
+      if (z <= 6) {
+        if (dy > w - 3) return null;
+        if (z === 5 && dy > w - 4 && x % 3 === 0) return [255, 210, 140];
+        if (dy < 2 && x > 30) return [90, 96, 116];
+        return z === 6 ? [96, 100, 120] : [64, 68, 84];
+      }
+      if (z <= 9) {
+        if (x > 18 && x < 44 && dy < 6) return z === 9 ? (x > 38 ? [120, 220, 255] : [110, 116, 136]) : [76, 80, 98];
+        if (x > 6 && x < 16 && dy < 4) return z === 9 ? [255, 42, 109] : [70, 74, 90];
+        return null;
+      }
+      if (x > 30 && x < 36 && dy < 1 && z <= 11) return [140, 146, 166];
+      return null;
+    });
+  } else if (type === 'turret') {
+    st = buildStack(12, 8, 4, (x, y, z) => {
+      const dx = x - 3.5, dy = y - 3.5;
+      if (z <= 1) return dx * dx + dy * dy <= 10 ? (z ? [120, 126, 146] : [70, 74, 90]) : null;
+      if (z === 2) return (dx * dx + dy * dy <= 6) || (x >= 5 && Math.abs(dy) <= 1.2) ? [150, 156, 176] : null;
+      if (z === 3) return x >= 10 && Math.abs(dy) <= 1.2 ? [255, 60, 90] : dx * dx + dy * dy <= 3 ? [255, 60, 90] : null;
+      return null;
+    });
+  } else if (type === 'mine') {
+    st = buildStack(7, 7, 4, (x, y, z) => {
+      const d = (x - 3) ** 2 + (y - 3) ** 2;
+      if (z === 0 || z === 3) return d <= 4 ? [60, 60, 70] : null;
+      return d <= 9 ? ((x + y + z) % 2 ? [255, 70, 40] : [90, 30, 20]) : null;
+    });
+  } else if (type === 'missile') {
+    st = buildStack(7, 3, 2, (x, y, z) => (y === 1 || (x < 2 && z === 0) ? (x === 6 ? [255, 255, 255] : x === 0 ? [255, 150, 60] : [200, 205, 215]) : null));
+  } else st = buildStack(1, 1, 1, () => null);
+  M[key] = st;
+  return st;
 }
 
 // ---------------------------------------------------------------- Accessoires de toit
@@ -301,4 +305,4 @@ export const PROP_DIMS = {
   post: [2, 2, 10],
 };
 
-export { RUN_FRAMES };
+

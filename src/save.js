@@ -1,12 +1,11 @@
-// Sauvegarde locale (records, médailles, fantômes, skin, réglages).
-const KEY = 'neon-courier.v1';
+// Sauvegarde locale (records, médailles, vaisseau, réglages).
+const KEY = 'neon-pursuit.v1';
 
 const DEFAULT = {
   best: {},
   medals: {},
-  ghosts: {},
-  skin: 'courier',
-  seenSkins: ['courier'],
+  ship: 'spinner',
+  seenShips: ['spinner'],
   tutorial: false,
   settings: { sound: true, music: true, haptics: true, bloom: true, rain: 1, sens: 1 },
 };
@@ -28,7 +27,7 @@ export function writeSave(s) {
   } catch (_) {
     // Stockage plein ou indisponible : on garde la partie en mémoire.
     try {
-      const lite = { ...s, ghosts: {} };
+      const lite = { ...s };
       localStorage.setItem(KEY, JSON.stringify(lite));
     } catch (__) { /* rien */ }
   }

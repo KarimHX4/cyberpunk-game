@@ -7,49 +7,56 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="description" content="Coursier parkour sur les toits d'une mégapole cyberpunk, en sprite stacking." />
+    <meta name="description" content="Poursuites en spinner entre les tours d'une mégapole cyberpunk, en sprite stacking." />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="assets/icon-192.png" />
     <link rel="apple-touch-icon" href="assets/icon-192.png" />
-    <title>NEON COURIER</title>
+    <title>NEON PURSUIT</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
     <div id="fx-overlay"></div>
 
-    <!-- HUD en course -->
+    <!-- HUD de combat -->
     <div id="hud" class="hidden">
       <div id="hud-top">
         <div class="hud-box">
           <div id="hud-time">0:00.0</div>
           <div id="hud-goal"><i class="medal" id="hud-medal"></i><span id="hud-goal-t">0:30.0</span></div>
         </div>
+        <div id="hud-mid">
+          <div id="hud-obj">ABATS LE FUYARD</div>
+          <div id="hud-hp"><div id="hud-hp-fill"></div></div>
+          <div id="hud-warn" class="hidden"></div>
+        </div>
         <button id="btn-pause" class="icon-btn" aria-label="Pause">❚❚</button>
       </div>
-      <div id="hud-flow">
-        <span>FLOW</span>
-        <div id="hud-flow-bar"><div id="hud-flow-fill"></div></div>
+      <div id="hud-bottom">
+        <div class="bars">
+          <div class="bar"><span>BOUCLIER</span><div class="track"><div id="bar-shield" class="fill shield"></div></div></div>
+          <div class="bar"><span>BOOST</span><div class="track"><div id="bar-boost" class="fill boost"></div></div></div>
+        </div>
+        <div id="special"><span>↑</span><small>MISSILES</small></div>
       </div>
-      <div id="compass"><div class="tip"></div><span id="compass-d">0 m</span></div>
+      <div id="compass" class="hidden"><div class="tip"></div><span id="compass-d">0 m</span></div>
       <div id="callouts"></div>
       <div id="hint" class="hidden"><div id="hint-glyph"></div><div id="hint-text"></div></div>
       <div id="bigmsg"></div>
-      <div id="ghost-tag" class="hidden">◈ FANTÔME DU RECORD</div>
     </div>
 
     <!-- Titre -->
     <section id="scr-title" class="screen">
-      <div class="logo" data-text="NEON">
+      <div class="logo">
         <div class="logo-top" data-text="NEON">NEON</div>
-        <div class="logo-bot" data-text="COURIER">COURIER</div>
-        <div class="logo-jp">ネオン・クーリエ</div>
+        <div class="logo-bot" data-text="PURSUIT">PURSUIT</div>
+        <div class="logo-jp">ネオン・パーシュート</div>
       </div>
-      <p class="tagline">Livraisons express sur les toits de la mégapole</p>
+      <p class="tagline">Poursuites en spinner entre les tours de la mégapole</p>
       <div class="menu-col">
         <button class="btn primary" id="btn-play">JOUER</button>
         <div class="row">
-          <button class="btn" id="btn-wardrobe">GARDE-ROBE</button>
+          <button class="btn" id="btn-hangar">HANGAR</button>
           <button class="btn" id="btn-settings">RÉGLAGES</button>
         </div>
       </div>
@@ -60,7 +67,7 @@
     <section id="scr-map" class="screen hidden">
       <header class="bar">
         <button class="back" data-go="title">‹</button>
-        <h2>CONTRATS</h2>
+        <h2>MISSIONS</h2>
         <span class="pill" id="map-stars"></span>
       </header>
       <div id="districts" class="scroll"></div>
@@ -74,19 +81,19 @@
         <span></span>
       </header>
       <div class="card brief">
-        <div class="kicker">CONTRAT <span id="brief-num"></span></div>
+        <div class="kicker">MISSION · <span id="brief-num"></span></div>
         <h3 id="brief-name"></h3>
         <p class="client" id="brief-client"></p>
         <div class="stats">
-          <div><span class="lbl">DISTANCE</span><b id="brief-dist"></b></div>
           <div><span class="lbl">RECORD</span><b id="brief-best"></b></div>
         </div>
         <div class="medals" id="brief-medals"></div>
         <div class="controls" id="brief-controls">
-          <div><i class="g g-drag"></i>Glisse ← → pour tourner</div>
-          <div><i class="g g-tap"></i>Touche pour sauter</div>
-          <div><i class="g g-down"></i>Glisse ↓ pour glisser</div>
-          <div><i class="g g-up"></i>Glisse ↑ pour escalader</div>
+          <div><i class="g g-drag"></i>Glisse ← → pour piloter</div>
+          <div><i class="g g-tap"></i>Touche : boost invincible</div>
+          <div><i class="g g-down"></i>Glisse ↓ : volte-face</div>
+          <div><i class="g g-up"></i>Glisse ↑ : missiles</div>
+          <div class="wide"><i class="g g-fire"></i>Tir automatique sur ce qui est devant toi</div>
         </div>
       </div>
       <button class="btn primary big" id="btn-go">C'EST PARTI</button>
@@ -95,7 +102,7 @@
     <!-- Résultats -->
     <section id="scr-results" class="screen hidden">
       <div class="card results">
-        <div class="kicker" id="res-title">LIVRAISON EFFECTUÉE</div>
+        <div class="kicker" id="res-title">MISSION ACCOMPLIE</div>
         <div id="res-medal" class="big-medal"></div>
         <div id="res-time">0:00.0</div>
         <div id="res-record" class="hidden">NOUVEAU RECORD</div>
@@ -106,7 +113,7 @@
         <button class="btn primary" id="btn-next">SUIVANT</button>
         <div class="row">
           <button class="btn" id="btn-retry">REJOUER</button>
-          <button class="btn" id="btn-res-map">CONTRATS</button>
+          <button class="btn" id="btn-res-map">MISSIONS</button>
         </div>
       </div>
     </section>
@@ -121,14 +128,14 @@
       </div>
     </section>
 
-    <!-- Garde-robe -->
-    <section id="scr-wardrobe" class="screen hidden">
+    <!-- Hangar -->
+    <section id="scr-hangar" class="screen hidden">
       <header class="bar">
         <button class="back" data-go="title">‹</button>
-        <h2>GARDE-ROBE</h2>
-        <span class="pill" id="ward-stars"></span>
+        <h2>HANGAR</h2>
+        <span class="pill" id="hangar-stars"></span>
       </header>
-      <div id="skins" class="scroll grid"></div>
+      <div id="ships" class="scroll grid"></div>
     </section>
 
     <!-- Réglages -->
@@ -143,13 +150,13 @@
         <label class="tog"><span>Musique</span><input type="checkbox" id="set-music" /></label>
         <label class="tog"><span>Vibrations</span><input type="checkbox" id="set-haptics" /></label>
         <label class="tog"><span>Halo lumineux (bloom)</span><input type="checkbox" id="set-bloom" /></label>
-        <label class="slide"><span>Sensibilité de rotation</span><input type="range" id="set-sens" min="0.5" max="2" step="0.05" /></label>
+        <label class="slide"><span>Sensibilité du pilotage</span><input type="range" id="set-sens" min="0.5" max="2" step="0.05" /></label>
         <label class="slide"><span>Densité de pluie</span><input type="range" id="set-rain" min="0" max="1.5" step="0.1" /></label>
         <p class="note">Astuce : ajoute le jeu à l'écran d'accueil pour le lancer en plein écran.</p>
       </div>
     </section>
 
-    <div id="loading" class="hidden"><span>CHARGEMENT DU QUARTIER…</span></div>
+    <div id="loading" class="hidden"><span>GÉNÉRATION DU QUARTIER…</span></div>
 
     <script type="module" src="src/main.js"></script>
   </body>

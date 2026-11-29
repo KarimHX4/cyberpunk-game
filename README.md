@@ -1,27 +1,27 @@
-# NEON COURIER
+# NEON PURSUIT
 
-Coursier parkour sur les toits d'une mégapole cyberpunk sous la pluie, inspirée de *Blade Runner* et *Cyberpunk 2077*. Rendu en **sprite stacking** pixel art. Pensé pour le mobile, avec des parties de 10 à 40 secondes.
+Course-poursuite en spinner entre les tours d'une mégapole cyberpunk sous la pluie, inspirée de *Blade Runner* et *Cyberpunk 2077*. Le rendu est en **sprite stacking** pixel art, avec une vue plongeante en perspective. Le jeu est pensé pour le mobile, avec des missions de 15 secondes à 2 minutes.
 
 ## Le jeu
 
-Tu es coursier. Chaque contrat consiste à livrer un colis d'un toit à un autre le plus vite possible, à travers les toits, les passerelles, les barrières laser et les panneaux publicitaires. La balise de livraison est visible de loin et une boussole t'y guide quand elle sort de l'écran.
+Tu pilotes un spinner, une voiture volante, à l'altitude des toits. Les tours qui percent le ciel sont tes obstacles et la police te prend en chasse.
 
-- **3 quartiers × 3 contrats** : Kabuki (néons roses, pluie battante), Zone Ambre (brume orange), Spire (tours corpo glacées).
-- **Médailles bronze / argent / or** sur chaque contrat. Les étoiles gagnées débloquent les quartiers et **7 tenues** (Coursier, Samouraï, Netrunner, Réplicant, Chrome, Oni, Légende).
-- **Fantôme** : ton meilleur passage court à côté de toi.
-- **Flow** : enchaîner sauts, escalades, glissades et roulades augmente la vitesse max, intensifie la traînée lumineuse et fait monter la musique. Un choc le fait retomber.
-- Chute dans la rue : réapparition un peu en arrière, avec 1,5 s de pénalité.
+- **Traque** : un fuyard file entre les tours en larguant des mines. Colle-le et abats-le avant qu'il ne te sème.
+- **Fuite** : passe une série de balises pendant que les drones et les intercepteurs de police te harcèlent.
+- **Boss** : descends un croiseur corporatiste avec ses tourelles, ses salves circulaires et ses escadrilles.
 
-## Contrôles
+Il y a **3 quartiers** (Kabuki, Zone Ambre, Spire) de 3 missions chacun, avec des médailles bronze, argent et or au chrono. Les étoiles débloquent les quartiers suivants et **7 spinners** dans le hangar.
+
+## Contrôles (un pouce)
 
 | Geste | Action |
 | --- | --- |
-| Glisser ← → | Tourner (le coureur avance tout seul) |
-| Toucher bref | Sauter (plus d'élan = saut plus long) |
-| Glisser ↓ | Glissade (sous les lasers et les panneaux) |
-| Glisser ↑ | Escalader un mur |
+| Glisser ← → | Piloter (le vaisseau avance tout seul) |
+| Toucher bref | Boost, avec invincibilité pendant le boost (esquive les tirs) |
+| Glisser ↓ | Volte-face |
+| Glisser ↑ | Salve de 6 missiles à tête chercheuse (quand la jauge est pleine) |
 
-Les obstacles bas sont franchis automatiquement. En plein saut, le coureur s'agrippe aux rebords à portée. Au clavier : flèches ou ZQSD/WASD, espace pour sauter.
+Le tir est automatique sur ce qui se trouve devant toi. **Frôler les tours** recharge le boost et les missiles, mais les percuter coûte du bouclier. Au clavier : flèches ou ZQSD/WASD, espace pour le boost.
 
 ## Lancer le jeu
 
@@ -32,21 +32,21 @@ python3 -m http.server 8000
 # puis ouvrir http://localhost:8000
 ```
 
-Pour y jouer sur téléphone, active **GitHub Pages** (Settings → Pages → branche `main`, dossier `/`). Ouvre ensuite l'URL sur le téléphone et fais « Ajouter à l'écran d'accueil » : le jeu se lance alors en plein écran, en portrait.
+Pour y jouer sur téléphone, active **GitHub Pages** (Settings → Pages → branche `main`, dossier `/`). Ouvre ensuite l'URL sur le téléphone et fais « Ajouter à l'écran d'accueil » pour le plein écran.
 
 ## Technique
 
-- **Sprite stacking** (`src/stack.js`, `src/models.js`) : chaque objet 3D (coureur, voitures volantes, clims, antennes, citernes, panneaux, enseignes, koï holographique) est une pile de tranches 2D générées depuis une fonction voxel. Chaque tranche est dessinée tournée selon la caméra et décalée d'un pixel vers le haut.
-- **Immeubles** : la même projection, mais chaque façade est pré-calculée en une texture (une ligne par tranche). Cela donne le même rendu que des centaines de tranches, en un seul appel de dessin par face, ce qui divise environ par 3 à 4 le temps de rendu sur mobile.
-- **Ville procédurale** (`src/city.js`) : générée à partir d'une graine, donc identique pour tout le monde. Les contrats sont choisis par un algorithme de Dijkstra sur le graphe des toits atteignables, et les temps des médailles sont calculés à partir de la longueur du chemin.
-- **Rendu** (`src/render.js`) : basse résolution interne agrandie au pixel près. Il comprend un tri en profondeur, la découpe des immeubles qui masqueraient le coureur, une passe additive pour les néons, de la pluie avec éclaboussures, des éclairs, du bloom et un effet de glitch.
-- **Son** (`src/audio.js`) : tout est synthétisé avec Web Audio, sans aucun fichier : une nappe façon années 80 par quartier, la pluie, des arpèges qui suivent le flow et les bruitages.
-- **Sauvegarde** locale (`localStorage`) : records, médailles, fantômes, tenue et réglages.
+- **Sprite stacking** (`src/stack.js`, `src/models.js`) : chaque véhicule et chaque objet est une pile de tranches 2D générée depuis une fonction voxel. C'est le cas des spinners, des drones, des intercepteurs, du croiseur et de ses tourelles, des mines, des voitures, des accessoires de toit et du koï holographique.
+- **Vue plongeante** (`src/render.js`) : une projection en perspective fait grandir les tours vers la caméra et enfoncer la rue loin en dessous. Elle est combinée à une légère inclinaison qui donne leur relief aux piles. Les façades sont des textures pré-calculées, dessinées en bandes affines pour suivre la perspective. Les vaisseaux s'inclinent en virage en décalant leurs tranches.
+- **Ville procédurale** (`src/city.js`) : générée à partir d'une graine, donc identique pour tout le monde. On y trouve des tours obstacles, des immeubles bas en décor, de la circulation aérienne, des hologrammes et des enseignes.
+- **Combat** (`src/combat.js`, `src/ship.js`) : l'IA contourne les tours, les drones attaquent en essaim, les intercepteurs éperonnent, le fuyard esquive et largue des mines, et le boss a trois phases.
+- **Son** (`src/audio.js`) : tout est synthétisé avec Web Audio : nappe façon années 80, réacteur qui suit la vitesse, tirs, explosions et arpèges qui s'intensifient au contact de l'ennemi.
 
 ## Outil de test
 
-`tools/route-bot.js` joue automatiquement les 9 contrats en accéléré pour vérifier qu'ils sont tous faisables et que les temps des médailles sont cohérents :
+`tools/sim.js` joue les 9 missions en accéléré avec un pilote automatique. Il sert à vérifier qu'elles sont faisables et à régler les temps des médailles :
 
 ```js
-import('/tools/route-bot.js').then((m) => m.runBot()).then(console.table)
+window.__NO_BOOT__ = true;
+import('/tools/sim.js').then((m) => m.simAll()).then(console.table)
 ```

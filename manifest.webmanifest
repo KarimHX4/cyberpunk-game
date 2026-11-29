@@ -1,7 +1,7 @@
 {
-  "name": "NEON COURIER",
-  "short_name": "Neon Courier",
-  "description": "Coursier parkour sur les toits d'une mégapole cyberpunk.",
+  "name": "NEON PURSUIT",
+  "short_name": "Neon Pursuit",
+  "description": "Poursuites en spinner entre les tours d'une mégapole cyberpunk.",
   "start_url": "./",
   "display": "fullscreen",
   "orientation": "portrait",
