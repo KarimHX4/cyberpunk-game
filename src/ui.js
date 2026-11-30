@@ -138,7 +138,10 @@ export class UI {
     $('brief-medals').innerHTML = P.medals
       .map((t, i) => `<div class="${best >= t ? 'got' : ''}"><i class="medal m${3 - i}"></i>${fmtScore(t)}</div>`)
       .join('');
-    $('brief-controls').classList.toggle('hidden', !!save.tutorial && P.mi + P.D.level > 0);
+    const hideCtl = !!save.tutorial && P.mi + P.D.level > 0;
+    const pc = matchMedia('(pointer: fine)').matches && !matchMedia('(pointer: coarse)').matches;
+    $('brief-controls').classList.toggle('hidden', hideCtl || pc);
+    $('brief-controls-pc').classList.toggle('hidden', hideCtl || !pc);
     this.show('brief');
   }
 

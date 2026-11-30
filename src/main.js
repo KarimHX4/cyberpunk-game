@@ -13,6 +13,8 @@ import { loadSave, writeSave, totalStars } from './save.js';
 import { clamp, lerp, hex, smooth } from './util.js';
 
 const NO_INPUT = { mu: 0, mz: 0, roll: false, missile: false };
+// Ordinateur avec souris (pas d'écran tactile) : consignes adaptées
+const PC = matchMedia('(pointer: fine)').matches && !matchMedia('(pointer: coarse)').matches;
 const CAM_BACK = 46;
 const CAM_UP = 26;
 const PITCH = 0.14;
@@ -348,9 +350,9 @@ class Game {
     this.hintsShown[kind] = true;
     this.hintCool = 3;
     const H = {
-      move: ['✥', 'Glisse le doigt : le vaisseau suit'],
-      roll: ['●', 'Touche l’écran : tonneau, tu es invulnérable'],
-      missile: ['◆', 'Jauge pleine : bouton MISSILES ou 2 doigts'],
+      move: PC ? ['✥', 'Flèches ou ZQSD : déplacer le vaisseau'] : ['✥', 'Glisse le doigt : le vaisseau suit'],
+      roll: PC ? ['●', 'Espace : tonneau, tu es invulnérable'] : ['●', 'Touche l’écran : tonneau, tu es invulnérable'],
+      missile: PC ? ['◆', 'Jauge pleine : clic pour les missiles'] : ['◆', 'Jauge pleine : bouton MISSILES ou 2 doigts'],
       mult: ['×', 'Enchaîne les destructions pour le multiplicateur'],
       obstacle: ['▤', 'Passe au-dessus ou en dessous des passerelles'],
     }[kind];

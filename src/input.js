@@ -2,7 +2,8 @@
 //  - glisser n'importe où : le vaisseau suit le doigt (déplacement relatif, gauche/droite/haut/bas)
 //  - toucher bref : tonneau (invulnérable, renvoie les tirs)
 //  - bouton MISSILES (ou deux doigts) quand la jauge est pleine
-// Clavier : flèches / ZQSD / WASD pour bouger, espace pour le tonneau, E ou M pour les missiles.
+// Sur PC : flèches / ZQSD / WASD pour bouger, espace pour le tonneau, clic pour les missiles
+// (cliquer-glisser déplace aussi le vaisseau).
 export class Input {
   constructor(el) {
     this.el = el;
@@ -54,8 +55,9 @@ export class Input {
     const dt = performance.now() - p.t0;
     const moved = Math.hypot(e.clientX - p.sx, e.clientY - p.sy);
     if (dt < 230 && moved < 14 && this.pointers.size === 0) {
-      this.events.roll = true;
-      if (this.onGesture) this.onGesture('roll');
+      const kind = e.pointerType === 'mouse' ? 'missile' : 'roll';
+      this.events[kind] = true;
+      if (this.onGesture) this.onGesture(kind);
     }
   }
 
@@ -65,7 +67,6 @@ export class Input {
       if (this.keys.has(k)) return;
       this.keys.add(k);
       if (k === ' ' || k === 'enter') { this.events.roll = true; e.preventDefault(); }
-      if (k === 'e' || k === 'm' || k === 'shift') this.events.missile = true;
       if (k.startsWith('arrow')) e.preventDefault();
     } else this.keys.delete(k);
   }

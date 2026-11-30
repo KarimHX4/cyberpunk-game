@@ -22,7 +22,9 @@ Le **score** monte avec les destructions. Enchaîner les destructions fait grimp
 | Toucher bref | Tonneau : invulnérable un instant, renvoie les tirs, coûte du boost |
 | Bouton MSL ou deux doigts | Salve de 8 missiles à tête chercheuse (quand la jauge est pleine) |
 
-Le tir est automatique, avec une visée assistée sur la cible encadrée. Au clavier : flèches, ZQSD ou WASD pour bouger, espace pour le tonneau, E ou M pour les missiles.
+Le tir est automatique, avec une visée assistée sur la cible encadrée.
+
+Sur PC : flèches, ZQSD ou WASD pour bouger (ou cliquer-glisser), espace pour le tonneau, clic pour les missiles.
 
 ## Lancer le jeu
 
