@@ -374,7 +374,25 @@ class Game {
     requestAnimationFrame((t) => this.frame(t));
   }
 
+  /** Baisse la résolution interne si l'appareil n'arrive pas à suivre. */
+  adaptQuality(rdt) {
+    if (this.state !== 'run') return;
+    const q = (this.perf = this.perf || { t: 0, n: 0, sum: 0 });
+    q.t += rdt;
+    q.n++;
+    q.sum += rdt;
+    if (q.t < 2.5) return;
+    const avg = q.sum / q.n;
+    q.t = q.n = q.sum = 0;
+    const R = this.renderer;
+    if (avg > 0.024 && R.target > 230) {
+      R.target -= 50;
+      R.resize();
+    }
+  }
+
   update(rdt) {
+    this.adaptQuality(rdt);
     this.hintCool = (this.hintCool || 0) - rdt;
     this.grazeCool -= rdt;
     this.shake = Math.max(0, this.shake - rdt * 2.5);

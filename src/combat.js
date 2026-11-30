@@ -45,14 +45,14 @@ export class Combat {
   }
 
   drone(u, y, z, mv = {}) {
-    return this.add({ type: 'drone', model: 'drone', vs: 0.8, hp: 3 + this.L, u, y, z, u0: u, z0: z, vy: -28, mv, ru: 5.4, rz: 4.2, maxShots: 1 + this.L, fireT: 0.3 + Math.random() * 1.1 });
+    return this.add({ type: 'drone', model: 'drone', vs: 0.95, hp: 3 + this.L, u, y, z, u0: u, z0: z, vy: -28, mv, ru: 6.2, rz: 4.8, maxShots: 1 + this.L, fireT: 0.3 + Math.random() * 1.1 });
   }
 
   fighter(side, k) {
     const S = this.ship;
     return this.add({
-      type: 'fighter', model: 'fighter', vs: 0.52, hp: 6 + 2 * this.L, u: side * (12 + k * 9), y: S.y - 60 - k * 18, z: Z_MIN - 14,
-      tz: -10 + Math.random() * 28, state: 'enter', hold: 150 + Math.random() * 70, yaw: 0, ru: 5, rz: 3, side, holdT: 0, burst: 0,
+      type: 'fighter', model: 'fighter', vs: 0.64, hp: 6 + 2 * this.L, u: side * (12 + k * 9), y: S.y - 60 - k * 18, z: Z_MIN - 14,
+      tz: -10 + Math.random() * 28, state: 'enter', hold: 150 + Math.random() * 70, yaw: 0, ru: 6.2, rz: 3.8, side, holdT: 0, burst: 0,
     });
   }
 

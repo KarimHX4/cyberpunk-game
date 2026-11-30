@@ -63,7 +63,7 @@ function spinnerFn(sk) {
   };
 }
 
-const ENEMY_SKIN = { id: 'enemy', hull: '#2a2d3a', dark: '#0c0d14', trim: '#ff2a6d', glass: '#ff4060', engine: '#ff2a6d', police: true };
+const ENEMY_SKIN = { id: 'enemy', hull: '#c02848', dark: '#3a0a16', trim: '#ffd0dc', glass: '#ffe060', engine: '#ff2a6d', police: true };
 
 // Vaisseau-boss : aile volante massive, réacteurs, cœur lumineux. Avant = +x.
 // frame sert de variante de couleur (0 Kabuki, 1 Ambre, 2 Spire).
