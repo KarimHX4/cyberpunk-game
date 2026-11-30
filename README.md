@@ -1,5 +1,9 @@
 # NEON PURSUIT
 
+**▶ Jouer dans le navigateur (téléphone ou PC) : https://karimhx4.github.io/cyberpunk-game/**
+
+**📱 APK Android : [NeonPursuit.apk](https://github.com/KarimHX4/cyberpunk-game/releases/latest/download/NeonPursuit.apk)** (dernière version, toutes les versions dans les [Releases](https://github.com/KarimHX4/cyberpunk-game/releases))
+
 Shoot them up de couloir en spinner, dans les avenues d'une mégapole cyberpunk sous la pluie, inspiré de *Blade Runner* et *Cyberpunk 2077*. Le rendu est en **sprite stacking** pixel art, en vue de poursuite derrière le vaisseau, horizon en haut de l'écran. Le jeu est pensé pour le mobile, avec des niveaux d'environ une minute.
 
 ## Le jeu
@@ -35,7 +39,13 @@ python3 -m http.server 8000
 # puis ouvrir http://localhost:8000
 ```
 
-Pour y jouer sur téléphone, active **GitHub Pages** (Settings → Pages → branche `main`, dossier `/`). Ouvre ensuite l'URL sur le téléphone et fais « Ajouter à l'écran d'accueil » pour le plein écran.
+Le jeu est publié par GitHub Pages (branche `main`, dossier `/`). Sur téléphone, « Ajouter à l'écran d'accueil » le lance en plein écran.
+
+## APK Android
+
+Le workflow `.github/workflows/apk.yml` emballe le jeu dans une appli Android (Capacitor) à chaque mise à jour de `main`, puis publie `NeonPursuit.apk` dans les Releases. Pour l'installer : télécharger l'APK sur le téléphone, l'ouvrir, et autoriser l'installation depuis cette source si Android le demande.
+
+L'APK est signé avec une clé conservée dans le cache de GitHub Actions. Pour une signature définitive (mises à jour toujours installables par-dessus l'ancienne version), ajouter deux secrets au dépôt : `ANDROID_KEYSTORE_B64` (le keystore encodé en base64, alias `neonpursuit`) et `ANDROID_KEYSTORE_PASSWORD`.
 
 ## Technique
 

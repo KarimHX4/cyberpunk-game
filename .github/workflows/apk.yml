@@ -1,0 +1,138 @@
+# Construit l'APK Android du jeu (le site web emballé dans une appli Capacitor)
+# à chaque mise à jour de main, puis le publie dans les Releases du dépôt.
+# Lien stable vers le dernier APK :
+#   https://github.com/KarimHX4/cyberpunk-game/releases/latest/download/NeonPursuit.apk
+name: APK Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'style.css'
+      - 'manifest.webmanifest'
+      - 'assets/**'
+      - 'src/**'
+      - '.github/workflows/apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      # Clé de signature : un keystore fourni en secret si présent (recommandé,
+      # mises à jour garanties), sinon une clé conservée dans le cache d'Actions.
+      - name: Récupérer la clé de signature en cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.neon-keystore
+          key: neon-keystore-v1
+
+      - name: Préparer la clé de signature
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p ~/.neon-keystore
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > ~/.neon-keystore/release.jks
+            echo "$KS_PASS" > ~/.neon-keystore/pass.txt
+          elif [ ! -f ~/.neon-keystore/release.jks ]; then
+            head -c 24 /dev/urandom | base64 | tr -d '/+=' > ~/.neon-keystore/pass.txt
+            keytool -genkeypair -keystore ~/.neon-keystore/release.jks \
+              -storepass "$(cat ~/.neon-keystore/pass.txt)" -keypass "$(cat ~/.neon-keystore/pass.txt)" \
+              -alias neonpursuit -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Neon Pursuit, O=KarimHX4"
+          fi
+
+      - name: Créer le projet Capacitor
+        run: |
+          mkdir -p app/www
+          cp -r index.html style.css manifest.webmanifest assets src app/www/
+          cd app
+          cat > package.json <<'EOF'
+          { "name": "neon-pursuit", "version": "1.0.0", "private": true }
+          EOF
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.karimhx4.neonpursuit",
+            "appName": "Neon Pursuit",
+            "webDir": "www",
+            "backgroundColor": "#07040f",
+            "android": { "backgroundColor": "#07040f" }
+          }
+          EOF
+          npx cap add android
+          # Écran en portrait
+          sed -i 's/<activity/<activity android:screenOrientation="portrait"/' android/app/src/main/AndroidManifest.xml
+          npx cap sync android
+
+      - name: Icône de l'appli
+        continue-on-error: true
+        run: |
+          cd app
+          mkdir -p assets
+          cp ../assets/icon-512.png assets/icon-only.png
+          npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#07040f' --iconBackgroundColorDark '#07040f'
+
+      - name: Compiler l'APK signé
+        run: |
+          cd app/android
+          PASS="$(cat ~/.neon-keystore/pass.txt)"
+          cat >> app/build.gradle <<EOF
+
+          android {
+              signingConfigs {
+                  neon {
+                      storeFile file("$HOME/.neon-keystore/release.jks")
+                      storePassword "$PASS"
+                      keyAlias "neonpursuit"
+                      keyPassword "$PASS"
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.neon
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/NeonPursuit.apk"
+
+      - name: Publier dans les Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          name: Neon Pursuit 1.${{ github.run_number }}
+          make_latest: true
+          files: NeonPursuit.apk
+          body: |
+            APK Android de NEON PURSUIT, construit automatiquement depuis `main` (${{ github.sha }}).
+
+            Installation : télécharge `NeonPursuit.apk` sur le téléphone, ouvre-le et autorise l'installation depuis cette source si Android le demande.
+
+            Version web : https://karimhx4.github.io/cyberpunk-game/
