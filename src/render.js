@@ -4,6 +4,7 @@
 // sprites projetées en 3D (chaque tranche est un plan incliné dans la scène).
 // Petite résolution interne agrandie au pixel près, néons additifs, bloom.
 import { makeCanvas, glowSprite } from './stack.js';
+import { propModel } from './models.js';
 import { HW, STREET, TEX } from './corridor.js';
 import { hex, rgb, mix, shade, clamp, TAU, hash3 } from './util.js';
 
@@ -18,7 +19,6 @@ export class Renderer {
     this.view = makeCanvas(2, 2);
     this.v = this.view.getContext('2d');
     this.b1 = makeCanvas(2, 2);
-    this.b2 = makeCanvas(2, 2);
     this.cam = { u: 0, y: -46, z: 26, yaw: 0, pitch: 0.14 };
     this.quality = { bloom: true, rain: 1 };
     this.rain = [];
@@ -26,21 +26,25 @@ export class Renderer {
     this.popups = [];
     this.time = 0;
     this.items = [];
-    this.target = 380; // résolution interne visée (petit côté), réduite si l'appareil peine
+    this.outTop = [];
+    this.outBot = [];
+    this.outFog = [];
+    this.quadP = [];
+    this.target = 340; // résolution interne visée (petit côté), réduite si l'appareil peine
     this.resize();
   }
 
   resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const vw = window.innerWidth, vh = window.innerHeight;
-    // Résolution interne ~380 px sur le petit côté ; la sortie est agrandie en
-    // lissant (pas de gros pixels), à 2× au maximum de la résolution interne.
+    // Résolution interne ~340 px sur le petit côté (baissée si l'appareil peine) ;
+    // le canevas reste à cette taille et le navigateur l'agrandit en lissant.
     const devW = vw * dpr, devH = vh * dpr;
     const ps = Math.max(1, Math.min(devW, devH) / this.target);
     this.dpr = dpr;
     this.W = Math.ceil(devW / ps);
     this.H = Math.ceil(devH / ps);
-    this.ps = Math.min(2, Math.max(1, ps));
+    this.ps = 1;
     this.cssK = vw / this.W;
     const cw = Math.round(this.W * this.ps), ch = Math.round(this.H * this.ps);
     this.canvas.width = cw;
@@ -49,10 +53,8 @@ export class Renderer {
     this.ch = ch;
     this.view.width = this.W;
     this.view.height = this.H;
-    this.b1.width = Math.ceil(this.W / 2);
-    this.b1.height = Math.ceil(this.H / 2);
-    this.b2.width = Math.ceil(this.W / 5);
-    this.b2.height = Math.ceil(this.H / 5);
+    this.b1.width = Math.ceil(this.W / 4);
+    this.b1.height = Math.ceil(this.H / 4);
     this.rain.length = 0;
     if (this.D) this.makeBackground();
     this.makeVignette();
@@ -130,6 +132,7 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over';
     this.drawBackground();
     this.drawStreet();
+    this.drawGround();
     this.drawBuildings();
     this.drawCables(g);
 
@@ -138,6 +141,10 @@ export class Renderer {
     items.length = 0;
     const push = (d, kind, o) => items.push({ d, kind, o });
     for (const o of g.obstacles) {
+      this.tv(0, o.y0, (o.z0 + o.z1) / 2);
+      if (this.vf > -20 && this.vf < FAR) push(this.vd, 'obst', o);
+    }
+    for (const o of this.cor.skybridges) {
       this.tv(0, o.y0, (o.z0 + o.z1) / 2);
       if (this.vf > -20 && this.vf < FAR) push(this.vd, 'obst', o);
     }
@@ -275,6 +282,19 @@ export class Renderer {
       ctx.drawImage(this.skyline, Math.round(x0), Math.round(hy - this.skyline.height + 2));
       ctx.drawImage(this.cityLights, Math.round(x0), Math.round(hy + 1));
     }
+    // Soleil voilé de la Zone Ambre, fixe dans le ciel
+    const sun = this.cor.st.sun;
+    if (sun) {
+      const sx = W / 2 + ((((0.35 - this.yawW) * this.F) % (W * 3)) + W * 3) % (W * 3) - W;
+      const sr = W * 0.32;
+      const sg = ctx.createRadialGradient(sx, hy - sr * 0.35, 0, sx, hy - sr * 0.35, sr * 2.4);
+      sg.addColorStop(0, 'rgba(255,236,190,0.95)');
+      sg.addColorStop(0.18, rgb(hex(sun), 0.8));
+      sg.addColorStop(0.45, rgb(hex(sun), 0.2));
+      sg.addColorStop(1, rgb(hex(sun), 0));
+      ctx.fillStyle = sg;
+      ctx.fillRect(sx - sr * 2.4, hy - sr * 2.8, sr * 4.8, sr * 2.8);
+    }
     // Halo de la ville à l'horizon
     ctx.globalCompositeOperation = 'lighter';
     const hz = ctx.createRadialGradient(W / 2, hy, 0, W / 2, hy, W * 0.9);
@@ -287,12 +307,12 @@ export class Renderer {
 
   // ------------------------------------------------------------- Rue au fond du canyon
   drawStreet() {
-    const ctx = this.v, cam = this.cam;
+    const ctx = this.v, cam = this.cam, gt = this.cor.st.ground;
     const y0 = cam.y + 10, y1 = cam.y + FAR;
     const L = [], R = [];
     for (let y = y0; y <= y1; y += 60) {
-      if (this.proj(-HW, y, STREET)) L.push(this.px, this.py);
-      if (this.proj(HW, y, STREET)) R.push(this.px, this.py);
+      if (this.proj(-HW - 20, y, STREET)) L.push(this.px, this.py);
+      if (this.proj(HW + 20, y, STREET)) R.push(this.px, this.py);
     }
     if (L.length < 4 || R.length < 4) return;
     ctx.beginPath();
@@ -300,13 +320,69 @@ export class Renderer {
     for (let i = 2; i < L.length; i += 2) ctx.lineTo(L[i], L[i + 1]);
     for (let i = R.length - 2; i >= 0; i -= 2) ctx.lineTo(R[i], R[i + 1]);
     ctx.closePath();
+    const groundC = gt === 'wasteland' ? [120, 66, 30] : gt === 'plaza' ? [14, 26, 40] : shade(hex(this.D.ground), 1.6);
     const g = ctx.createLinearGradient(0, this.horizon, 0, this.H);
     g.addColorStop(0, this.skyCols[2]);
-    g.addColorStop(1, rgb(shade(hex(this.D.ground), 1.4)));
+    g.addColorStop(1, rgb(groundC));
     ctx.fillStyle = g;
     ctx.fill();
-    // Néons au pied des façades + flux de véhicules
+    const t = this.time;
+    const near = cam.y + 700;
+    // Motif propre à chaque quartier
+    if (gt === 'wasteland') {
+      // Rides de sable
+      ctx.lineWidth = 1;
+      for (let y = Math.ceil(y0 / 38) * 38; y < near; y += 38) {
+        ctx.beginPath();
+        let first = true;
+        for (let i = 0; i <= 8; i++) {
+          const u = -HW + (2 * HW * i) / 8;
+          if (!this.proj(u, y + Math.sin(i * 1.3 + y * 0.05) * 8, STREET)) { first = true; continue; }
+          if (first) ctx.moveTo(this.px, this.py);
+          else ctx.lineTo(this.px, this.py);
+          first = false;
+        }
+        ctx.strokeStyle = rgb(mix([70, 34, 12], this.fog, this.fogAt(this.vd)), 0.8);
+        ctx.stroke();
+      }
+    }
     ctx.globalCompositeOperation = 'lighter';
+    if (gt === 'plaza') {
+      // Esplanade quadrillée de lumière
+      ctx.lineWidth = 1;
+      const col = hex(this.D.neon[0]);
+      ctx.beginPath();
+      for (let u = -80; u <= 80; u += 20) {
+        let first = true;
+        for (let y = y0; y <= near; y += 70) {
+          if (!this.proj(u, y, STREET)) continue;
+          if (first) ctx.moveTo(this.px, this.py);
+          else ctx.lineTo(this.px, this.py);
+          first = false;
+        }
+      }
+      for (let y = Math.ceil(y0 / 40) * 40; y < near; y += 40) {
+        if (!this.proj(-80, y, STREET)) continue;
+        ctx.moveTo(this.px, this.py);
+        if (this.proj(80, y, STREET)) ctx.lineTo(this.px, this.py);
+      }
+      ctx.strokeStyle = rgb(col, 0.22);
+      ctx.stroke();
+      // Rails maglev
+      for (const u of [-26, 26]) {
+        ctx.beginPath();
+        let first = true;
+        for (let y = y0; y <= y1; y += 50) {
+          if (!this.proj(u, y, STREET + 2)) continue;
+          if (first) ctx.moveTo(this.px, this.py);
+          else ctx.lineTo(this.px, this.py);
+          first = false;
+        }
+        ctx.strokeStyle = 'rgba(200,240,255,0.5)';
+        ctx.stroke();
+      }
+    }
+    // Néons au pied des façades
     const sc = this.streetCol;
     for (const side of [-1, 1]) {
       ctx.beginPath();
@@ -317,28 +393,285 @@ export class Renderer {
         else ctx.lineTo(this.px, this.py);
         first = false;
       }
-      ctx.strokeStyle = rgb(sc, 0.55);
+      ctx.strokeStyle = rgb(sc, gt === 'wasteland' ? 0.15 : 0.55);
       ctx.lineWidth = 1;
       ctx.stroke();
     }
-    const t = this.time;
-    for (let lane = 0; lane < 4; lane++) {
-      const u = -45 + lane * 30, dir = lane < 2 ? 1 : -1;
-      ctx.fillStyle = dir > 0 ? 'rgba(255,60,60,0.8)' : 'rgba(255,240,210,0.85)';
-      const sp = 50 * dir, gap = 34;
-      const base = Math.floor(y0 / gap) * gap;
-      for (let y = base; y < y1; y += gap) {
-        const yy = y + ((t * sp) % gap + gap) % gap;
-        if (hash3(Math.floor(y / gap), lane, 3) < 0.45) continue;
-        if (!this.proj(u + (hash3(Math.floor(y / gap), lane, 1) - 0.5) * 8, yy, STREET + 1)) continue;
-        const f = this.fogAt(this.vd);
-        if (f > 0.9) continue;
-        ctx.globalAlpha = 1 - f;
-        ctx.fillRect(this.px | 0, this.py | 0, 1, 1);
+    if (gt === 'market' || gt === 'plaza') {
+      // Sol mouillé : flaques qui reflètent les néons
+      const neons = this.D.neon;
+      for (let y = Math.ceil(y0 / 30) * 30; y < near; y += 30) {
+        const k = Math.floor(y / 30);
+        for (let j = 0; j < 2; j++) {
+          if (hash3(k, j, 11) < 0.45) continue;
+          const u = (hash3(k, j, 12) - 0.5) * 2 * (HW - 6);
+          if (!this.proj(u, y, STREET)) continue;
+          const f = this.fogAt(this.vd);
+          const r = (this.F * (6 + hash3(k, j, 13) * 10)) / this.vd;
+          ctx.globalAlpha = 0.28 * (1 - f);
+          ctx.drawImage(glowSprite(hex(neons[(k + j) % neons.length])), this.px - r, this.py - r * 0.35, r * 2, r * 0.7);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (gt !== 'wasteland') {
+      // Flux de véhicules au sol
+      for (let lane = 0; lane < 4; lane++) {
+        const u = -45 + lane * 30, dir = lane < 2 ? 1 : -1;
+        ctx.fillStyle = dir > 0 ? 'rgba(255,60,60,0.85)' : 'rgba(255,240,210,0.9)';
+        const sp = 50 * dir, gap = 30;
+        const base = Math.floor(y0 / gap) * gap;
+        for (let y = base; y < y1; y += gap) {
+          const yy = y + ((t * sp) % gap + gap) % gap;
+          if (hash3(Math.floor(y / gap), lane, 3) < 0.4) continue;
+          if (!this.proj(u + (hash3(Math.floor(y / gap), lane, 1) - 0.5) * 8, yy, STREET + 1)) continue;
+          const f = this.fogAt(this.vd);
+          if (f > 0.9) continue;
+          ctx.globalAlpha = 1 - f;
+          const w = Math.max(1, (this.F * 2.2) / this.vd);
+          ctx.fillRect(this.px - w / 2, this.py, w * 0.4, Math.max(1, w * 0.3));
+          ctx.fillRect(this.px + w * 0.1, this.py, w * 0.4, Math.max(1, w * 0.3));
+        }
       }
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // ------------------------------------------------------------- Vie au sol
+  drawGround() {
+    const ctx = this.v, cor = this.cor, cam = this.cam, t = this.time;
+    const yMax = cam.y + 720;
+    const G = cor.ground;
+    for (let i = G.length - 1; i >= 0; i--) {
+      const p = G[i];
+      if (p.y > yMax || p.y < cam.y + 15) continue;
+      if (p.type === 'crowd') this.drawCrowd(p, t);
+      else if (p.type === 'stall') this.drawStall(p, t);
+      else if (p.type === 'steam') this.drawSteam(p, t);
+      else if (p.type === 'zebra') this.drawZebra(p);
+      else if (p.type === 'wreck') this.drawWreck(p);
+      else if (p.type === 'fire') this.drawFire(p, t);
+      else if (p.type === 'statue') this.drawStatue(p);
+      else if (p.type === 'beam') this.drawBeam(p, t);
+      else if (p.type === 'tree') this.drawLightTree(p, t);
+    }
+    if (cor.trains.length) this.drawTrains();
+  }
+
+  drawCrowd(p, t) {
+    const ctx = this.v;
+    if (!this.proj(p.u, p.y, STREET)) return;
+    const f = this.fogAt(this.vd);
+    if (f > 0.85) return;
+    const r = (this.F * 2.6) / this.vd;
+    ctx.globalCompositeOperation = 'lighter';
+    for (const q of p.people) {
+      const du = p.crossing ? ((q.du + t * 4 * q.sp + 200) % 120) - 60 : q.du;
+      const dy = p.crossing ? q.dy * 0.3 : q.dy + Math.sin(t * 0.3 * q.sp + q.ph) * 6;
+      if (!this.proj(p.u + du, p.y + dy, STREET + 3.5)) continue;
+      ctx.globalAlpha = 0.85 * (1 - f);
+      if (r < 1.2) {
+        ctx.fillStyle = rgb(q.col);
+        ctx.fillRect(this.px | 0, this.py | 0, 1, 1);
+      } else {
+        // Parapluie lumineux : dôme coloré + halo
+        ctx.drawImage(glowSprite(q.col), this.px - r * 2, this.py - r * 1.4, r * 4, r * 2.8);
+        ctx.fillStyle = rgb(mix(q.col, [255, 255, 255], 0.35));
+        ctx.beginPath();
+        ctx.ellipse(this.px, this.py, r, r * 0.45, 0, Math.PI, 0);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  quadZ(u0, u1, y0, y1, z) {
+    const P = this.quadP;
+    P.length = 0;
+    for (const [u, y] of [[u0, y0], [u1, y0], [u1, y1], [u0, y1]]) {
+      if (!this.proj(u, y, z)) return false;
+      P.push(this.px, this.py);
+    }
+    const ctx = this.v;
+    ctx.beginPath();
+    ctx.moveTo(P[0], P[1]);
+    for (let i = 2; i < 8; i += 2) ctx.lineTo(P[i], P[i + 1]);
+    ctx.closePath();
+    return true;
+  }
+
+  drawStall(p, t) {
+    const ctx = this.v;
+    this.tv(p.u, p.y, STREET);
+    const f = this.fogAt(this.vd);
+    if (f > 0.85) return;
+    // Comptoir éclairé puis auvent rayé
+    this.glowAt(p.u, p.y, STREET + 4, p.w * 0.7, [255, 190, 110], 0.55 * (1 - f), true);
+    if (this.quadZ(p.u - p.w / 2, p.u + p.w / 2, p.y - p.d / 2, p.y + p.d / 2, STREET + 8)) {
+      ctx.fillStyle = rgb(mix(shade(p.col, 0.75), this.fog, f));
+      ctx.fill();
+      ctx.strokeStyle = rgb(mix([255, 240, 220], this.fog, f), 0.7);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    for (let k = 0; k < 3; k++) {
+      const on = 0.75 + 0.25 * Math.sin(t * 5 + k + p.y);
+      this.glowAt(p.u - p.w / 2 + (k + 0.5) * (p.w / 3), p.y - p.d / 2, STREET + 9.5, 2.2, [255, 60, 40], on * (1 - f), true);
+    }
+  }
+
+  drawSteam(p, t) {
+    const ctx = this.v;
+    for (let k = 0; k < 4; k++) {
+      const ph = (t * 0.35 + k / 4 + p.ph) % 1;
+      if (!this.proj(p.u + Math.sin(ph * 4 + k) * 3, p.y, STREET + 4 + ph * 50)) continue;
+      const f = this.fogAt(this.vd);
+      const r = (this.F * (6 + ph * 16)) / this.vd;
+      ctx.globalAlpha = 0.13 * (1 - ph) * (1 - f);
+      ctx.drawImage(glowSprite([220, 220, 240]), this.px - r, this.py - r, r * 2, r * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  drawZebra(p) {
+    const ctx = this.v;
+    this.tv(0, p.y, STREET);
+    const f = this.fogAt(this.vd);
+    ctx.fillStyle = rgb(mix([200, 200, 210], this.fog, f), 0.5);
+    for (let u = -HW + 8; u < HW - 8; u += 10) if (this.quadZ(u, u + 5, p.y, p.y + 14, STREET)) ctx.fill();
+  }
+
+  carModel(v) {
+    this.carCache = this.carCache || {};
+    if (!this.carCache[v]) this.carCache[v] = propModel('car', v);
+    return this.carCache[v];
+  }
+
+  drawWreck(p) {
+    this.tv(p.u, p.y, STREET);
+    const f = this.fogAt(this.vd);
+    if (f > 0.85) return;
+    this.stack3(this.carModel(p.variant), p.u, p.y, STREET + 2.5, p.yaw, 0, p.roll, 0.8, 1.1, 1 - f * 0.8);
+    const ctx = this.v;
+    if (this.sd) {
+      // Rouille / poussière : voile sombre sur l'épave
+      const r = (this.F * 8) / this.sd;
+      ctx.globalAlpha = 0.35;
+      ctx.drawImage(glowSprite([30, 15, 5]), this.sx - r, this.sy - r * 0.6, r * 2, r * 1.2);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  drawFire(p, t) {
+    const ctx = this.v;
+    this.tv(p.u, p.y, STREET);
+    const f = this.fogAt(this.vd);
+    if (f > 0.9) return;
+    // Fumée sombre, flammes, étincelles
+    for (let k = 0; k < 3; k++) {
+      const ph = (t * 0.25 + k / 3 + p.ph) % 1;
+      if (!this.proj(p.u + Math.sin(ph * 3 + k) * 4, p.y, STREET + 8 + ph * 60)) continue;
+      const r = (this.F * (5 + ph * 14)) / this.vd;
+      ctx.globalAlpha = 0.25 * (1 - ph) * (1 - f);
+      ctx.drawImage(glowSprite([20, 10, 6]), this.px - r, this.py - r, r * 2, r * 2);
+    }
+    ctx.globalAlpha = 1;
+    const fl = 0.75 + 0.25 * Math.sin(t * 17 + p.ph) * Math.sin(t * 7.3 + p.ph * 2);
+    this.glowAt(p.u, p.y, STREET + 5, 14 * fl, [255, 110, 30], 0.6 * (1 - f), true);
+    this.glowAt(p.u, p.y, STREET + 4, 4 * fl, [255, 230, 140], 1 - f, true);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = 'rgba(255,190,90,0.9)';
+    for (let k = 0; k < 5; k++) {
+      const ph = (t * 0.8 + k / 5 + p.ph) % 1;
+      if (!this.proj(p.u + Math.sin(k * 7 + t) * 3, p.y, STREET + 5 + ph * 30)) continue;
+      ctx.globalAlpha = (1 - ph) * (1 - f);
+      ctx.fillRect(this.px | 0, this.py | 0, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  drawStatue(p) {
+    if (!this.proj(p.u, p.y, STREET)) return;
+    const bx = this.px, by = this.py, d = this.vd;
+    if (!this.proj(p.u, p.y, STREET + p.h)) return;
+    const hp = by - this.py;
+    if (hp < 3) return;
+    const tex = this.cor.statueTex[p.kind];
+    const ctx = this.v;
+    const f = this.fogAt(d);
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalAlpha = 1 - f * 0.85;
+    ctx.setTransform(p.flip ? -1 : 1, 0, 0, 1, bx, by);
+    ctx.drawImage(tex, -hp / 2, -hp, hp, hp);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  drawBeam(p, t) {
+    const ctx = this.v;
+    if (!this.proj(p.u, p.y, STREET)) return;
+    const bx = this.px, by = this.py, d = this.vd;
+    if (!this.proj(p.u, p.y, STREET + 170)) return;
+    const f = this.fogAt(d);
+    const w = Math.max(1, (this.F * 3) / d);
+    const a = (0.35 + 0.15 * Math.sin(t * 2 + p.ph)) * (1 - f);
+    const g = ctx.createLinearGradient(0, by, 0, this.py);
+    g.addColorStop(0, rgb(p.col, a));
+    g.addColorStop(1, rgb(p.col, 0));
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = g;
+    ctx.fillRect(bx - w / 2, this.py, w, by - this.py);
+    ctx.globalCompositeOperation = 'source-over';
+    this.glowAt(p.u, p.y, STREET + 1, 7, p.col, a * 1.5, true);
+  }
+
+  drawLightTree(p, t) {
+    // Arbre de fibres optiques sur l'esplanade
+    const ctx = this.v;
+    this.tv(p.u, p.y, STREET);
+    const f = this.fogAt(this.vd);
+    if (f > 0.85) return;
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 7) * TAU + t * 0.2;
+      this.glowAt(p.u + Math.cos(a) * 5, p.y + Math.sin(a) * 5, STREET + 12 + Math.sin(t * 1.5 + k) * 2, 2.5, p.col, 0.8 * (1 - f), true);
+    }
+    this.glowAt(p.u, p.y, STREET + 6, 9, p.col, 0.3 * (1 - f), true);
+  }
+
+  drawTrains() {
+    const ctx = this.v, cam = this.cam;
+    for (const tr of this.cor.trains) {
+      const n = tr.len / 24;
+      for (let k = 0; k < n; k++) {
+        const y = tr.y - tr.dir * k * 24;
+        if (y < cam.y + 15 || y > cam.y + FAR) continue;
+        this.tv(tr.u, y, STREET);
+        const f = this.fogAt(this.vd);
+        if (this.quadZ(tr.u - 3.5, tr.u + 3.5, y - 10, y + 10, STREET + 6)) {
+          ctx.fillStyle = rgb(mix([150, 170, 190], this.fog, f));
+          ctx.fill();
+        }
+        // Bandeau de fenêtres éclairées
+        ctx.globalCompositeOperation = 'lighter';
+        if (this.proj(tr.u, y - 9, STREET + 5)) {
+          const x0 = this.px, y0 = this.py;
+          if (this.proj(tr.u, y + 9, STREET + 5)) {
+            ctx.strokeStyle = rgb([140, 240, 255], 0.9 * (1 - f));
+            ctx.lineWidth = Math.max(1, (this.F * 1.2) / this.vd);
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(this.px, this.py);
+            ctx.stroke();
+          }
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        if (k === 0) this.glowAt(tr.u, y + tr.dir * 11, STREET + 5, 6, [230, 250, 255], 1 - f, true);
+      }
+    }
   }
 
   // ------------------------------------------------------------- Tours
@@ -360,7 +693,7 @@ export class Renderer {
   }
 
   drawBuilding(b) {
-    const s = b.side, cor = this.cor;
+    const s = b.side, cor = this.cor, ctx = this.v;
     for (const bx of b.boxes) {
       const tex = cor.tex[bx.tex];
       const uIn = s * bx.uIn, uOut = s * (bx.uIn + bx.depth);
@@ -368,10 +701,34 @@ export class Renderer {
       this.face(tex, uIn, bx.y0, uIn, bx.y1, bx.zTop, bx.zBot, bx.texU, bx.texU + (bx.y1 - bx.y0) / TEX, TEX, 0);
       // Façade avant (perpendiculaire, visible quand la tour est devant)
       if (this.camY < bx.y0) this.face(tex, uOut, bx.y0, uIn, bx.y0, bx.zTop, bx.zBot, bx.frontU, bx.frontU + bx.depth / TEX, TEX, 0.35);
+      // Rez-de-chaussée : vitrines (seulement de près, sinon noyé dans le brouillard)
+      if (bx.zBot === STREET && bx.zTop > STREET + 30 && bx.y0 < this.camY + 650) {
+        const st = cor.storeTex;
+        this.face(st, uIn - s * 0.5, bx.y0, uIn - s * 0.5, bx.y1, STREET + 26, STREET, bx.texU, bx.texU + (bx.y1 - bx.y0), 1, 0);
+      }
       // Toit
       if (bx.zTop < this.camZ - 2) this.roof(bx, b, uIn, uOut);
     }
-    const ctx = this.v;
+    // Poutrelles à nu des tours en ruine
+    if (b.girders.length) {
+      ctx.lineWidth = 1;
+      for (const gd of b.girders) {
+        const u = s * gd.u;
+        if (!this.proj(u, gd.y, gd.z)) continue;
+        const x0 = this.px, y0 = this.py, d = this.vd;
+        if (!this.proj(u, gd.y, gd.z + gd.h)) continue;
+        const fg = this.fogAt(d);
+        const w = Math.max(1, (this.F * 1.3) / d);
+        ctx.strokeStyle = rgb(mix([40, 26, 18], this.fog, fg));
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(this.px, this.py);
+        ctx.moveTo(x0 + w * 3, y0);
+        ctx.lineTo(this.px + w * 3, this.py + w);
+        ctx.stroke();
+      }
+    }
     if (b.board) {
       const o = b.board, u = s * o.u;
       ctx.strokeStyle = 'rgba(30,30,40,0.95)';
@@ -392,8 +749,10 @@ export class Renderer {
     for (const g of b.signs) {
       if (this.camY >= g.y) continue;
       const tex = cor.signTex[g.tex];
-      this.face(tex, u0, g.y, u0 - s * g.len, g.y, g.z1, g.z0, 0, 16, (g.z1 - g.z0) / 72, 0);
-      this.glowAt(u0 - s * g.len * 0.5, g.y, (g.z0 + g.z1) / 2, (g.z1 - g.z0) * 0.35, hex(this.D.neon[g.tex % this.D.neon.length]), 0.22, true);
+      // Enseignes cassées de la Zone Ambre : elles grésillent et s'éteignent
+      const off = g.broken && hash3(Math.floor(this.time * 9), Math.floor(g.y), 4) > 0.55;
+      this.face(tex, u0, g.y, u0 - s * g.len, g.y, g.z1, g.z0, 0, 16, (g.z1 - g.z0) / 72, off ? 0.75 : 0);
+      if (!off) this.glowAt(u0 - s * g.len * 0.5, g.y, (g.z0 + g.z1) / 2, (g.z1 - g.z0) * 0.35, hex(this.D.neon[g.tex % this.D.neon.length]), 0.22, true);
     }
     if (b.spire) {
       const p = b.spire, u = s * p.u;
@@ -425,7 +784,7 @@ export class Renderer {
     const t = this.time + h.ph;
     const fg = this.fogAt(d);
     let a = (0.5 + 0.12 * Math.sin(t * 11) + 0.06 * Math.sin(t * 37)) * (1 - fg * 0.6);
-    if (hash3(Math.floor(t * 8), h.kind, 5) > 0.93) a *= 0.35; // coupure
+    if (hash3(Math.floor(t * 8), h.kind, 5) > (h.broken ? 0.6 : 0.93)) a *= h.broken ? 0.1 : 0.35; // coupure
     const ctx = this.v;
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = Math.max(0, a);
@@ -446,6 +805,13 @@ export class Renderer {
       ctx.drawImage(h.tex, 0, s0, tw, s1 - s0, -wp / 2, -hp * sy + (s0 / th) * hp * sy, wp, ((s1 - s0) / th) * hp * sy);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // Reflet sur le sol mouillé
+    if (h.street && this.cor.st.ground !== 'wasteland') {
+      ctx.globalAlpha = Math.max(0, a) * 0.22;
+      ctx.setTransform(sx, 0, 0, -0.35, cx + ox, by);
+      ctx.drawImage(h.tex, -wp / 2, -hp, wp, hp);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
     // Faisceau du projecteur au sol
     const col = hex(this.D.holo[h.kind % this.D.holo.length]);
     const g = ctx.createLinearGradient(0, by, 0, by - hp * 0.5);
@@ -523,13 +889,16 @@ export class Renderer {
     if (!this.proj(ub, yb, this.camZ)) return;
     const xb = this.px;
     if ((xa < -2 && xb < -2) || (xa > this.W + 2 && xb > this.W + 2)) return;
-    const n = clamp(Math.ceil(Math.abs(xb - xa) / 5), 1, 26);
-    const fogC = this.fog;
+    const n = clamp(Math.ceil(Math.abs(xb - xa) / 9), 1, 16);
     const tAt = (k) => {
       const sv = k / n;
       const f = 1 / ((1 - sv) / fa + sv / fb);
       return Math.abs(fb - fa) < 1e-3 ? ta + (tb - ta) * sv : ta + ((f - fa) / (fb - fa)) * (tb - ta);
     };
+    // Contour de la face pour un seul voile de brouillard (dégradé) après les bandes
+    const top = this.outTop, bot = this.outBot, fogs = this.outFog;
+    top.length = bot.length = fogs.length = 0;
+    ctx.imageSmoothingEnabled = true;
     let tPrev = tAt(0);
     for (let k = 0; k < n; k++) {
       const tNext = tAt(k + 1);
@@ -545,9 +914,9 @@ export class Renderer {
         this.proj(uB, yB, zt);
         const trx = this.px, try_ = this.py;
         this.proj(uA, yA, zb);
-        const blx = this.px, bly = this.py;
+        const blx = this.px, bly = this.py, dA = this.vd;
         this.proj(uB, yB, zb);
-        const brx = this.px, bry = this.py, dMid = this.vd;
+        const brx = this.px, bry = this.py, dB = this.vd;
         const sx = s0 + (s1 - s0) * tPrev, sw = (s1 - s0) * (tNext - tPrev);
         const sy = (zTop - zt) / rowScale, sh = Math.min(tex.height - sy, (zt - zb) / rowScale);
         if (Math.abs(sw) > 0.02 && sh > 0.05) {
@@ -555,31 +924,48 @@ export class Renderer {
           const c = (blx - tlx) / sh, d = (bly - tly) / sh;
           ctx.setTransform(a, bb, c, d, tlx - a * sx - c * sy, tly - bb * sx - d * sy);
           const pad = sw > 0 ? Math.min(0.7, tex.width - sx - sw) : 0;
-          ctx.imageSmoothingEnabled = true;
           ctx.drawImage(tex, sx, sy, Math.max(0.05, sw + pad), sh, sx, sy, Math.max(0.05, sw + pad), sh);
-          ctx.imageSmoothingEnabled = false;
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          const fg = this.fogAt(dMid);
-          if (fg > 0.02 || dark > 0) {
-            ctx.beginPath();
-            ctx.moveTo(tlx, tly);
-            ctx.lineTo(trx + (trx > tlx ? 0.5 : -0.5), try_);
-            ctx.lineTo(brx + (brx > blx ? 0.5 : -0.5), bry);
-            ctx.lineTo(blx, bly);
-            ctx.closePath();
-            if (dark > 0) {
-              ctx.fillStyle = `rgba(0,0,0,${dark})`;
-              ctx.fill();
-            }
-            if (fg > 0.02) {
-              ctx.fillStyle = rgb(fogC, fg);
-              ctx.fill();
-            }
+          if (!top.length) {
+            top.push(tlx, tly);
+            bot.push(blx, bly);
+            fogs.push(tlx, this.fogAt(Math.min(dA, (fA + fB) / 2)));
           }
+          top.push(trx, try_);
+          bot.push(brx, bry);
+          fogs.push(trx, this.fogAt(Math.min(dB, fB)));
         }
       }
       tPrev = tNext;
     }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    if (top.length < 4) return;
+    // Voile : assombrissement des façades de côté puis brouillard selon la distance
+    const fc = this.fog;
+    const overlay = (fg) => {
+      const A = 1 - (1 - dark) * (1 - fg);
+      if (A < 0.01) return 'rgba(0,0,0,0)';
+      const k = fg / A;
+      return `rgba(${Math.round(fc[0] * k)},${Math.round(fc[1] * k)},${Math.round(fc[2] * k)},${A.toFixed(3)})`;
+    };
+    const fMax = Math.max(dark, fogs[1], fogs[fogs.length - 1]);
+    if (fMax < 0.02) return;
+    ctx.beginPath();
+    ctx.moveTo(top[0], top[1]);
+    for (let i = 2; i < top.length; i += 2) ctx.lineTo(top[i], top[i + 1]);
+    for (let i = bot.length - 2; i >= 0; i -= 2) ctx.lineTo(bot[i], bot[i + 1]);
+    ctx.closePath();
+    const x0 = fogs[0], x1 = fogs[fogs.length - 2];
+    if (Math.abs(x1 - x0) < 1.5) ctx.fillStyle = overlay(fogs[fogs.length - 1]);
+    else {
+      const g = ctx.createLinearGradient(x0, 0, x1, 0);
+      const m = fogs.length / 2;
+      const step = Math.max(1, Math.floor(m / 4));
+      for (let i = 0; i < m; i += step) g.addColorStop(clamp((fogs[i * 2] - x0) / (x1 - x0), 0, 1), overlay(fogs[i * 2 + 1]));
+      g.addColorStop(1, overlay(fogs[fogs.length - 1]));
+      ctx.fillStyle = g;
+    }
+    ctx.fill();
   }
 
   roof(b, bd, uIn, uOut) {
@@ -630,6 +1016,15 @@ export class Renderer {
       } else ctx.strokeStyle = rgb(mix([20, 20, 28], this.fog, fg));
       ctx.stroke();
       ctx.globalCompositeOperation = 'source-over';
+      if (c.lanterns && this.vd < 650) {
+        // Lanternes de papier rouges le long de la guirlande
+        for (let i = 1; i < 12; i++) {
+          const u = -HW - 6 + ((2 * HW + 12) * i) / 12;
+          const k = (i / 12) * 8;
+          const sag = c.sag * (1 - ((k - 4) / 4) ** 2);
+          this.glowAt(u, c.y, c.z - sag - 2, 2.2, i % 3 ? [255, 50, 30] : [255, 170, 60], 0.9 * (1 - fg), true);
+        }
+      }
     }
   }
 
@@ -681,12 +1076,31 @@ export class Renderer {
       x.fillRect(i, 0, 2, 4);
     }
     this.pipeTex = pipe;
+    // Passerelle vitrée de la Spire : tube de verre éclairé
+    const sky = makeCanvas(120, 12);
+    x = sky.getContext('2d');
+    const sg = x.createLinearGradient(0, 0, 0, 12);
+    sg.addColorStop(0, '#d8f4ff');
+    sg.addColorStop(0.5, '#3c7fa8');
+    sg.addColorStop(1, '#0c2234');
+    x.fillStyle = sg;
+    x.fillRect(0, 0, 120, 12);
+    x.fillStyle = 'rgba(10,30,45,0.8)';
+    for (let i = 0; i < 120; i += 8) x.fillRect(i, 0, 1, 12);
+    for (let i = 3; i < 117; i += 8) if (hash3(i, 2, 5) > 0.5) { x.fillStyle = 'rgba(255,255,230,0.9)'; x.fillRect(i, 5, 3, 3); }
+    x.fillStyle = rgb(neons[0]);
+    x.fillRect(0, 11, 120, 1);
+    this.skyTex = sky;
   }
 
   drawObstacle(o) {
     const ctx = this.v;
     let tex = this.bridgeTex, s1 = 120, rs = (o.z1 - o.z0) / 9;
-    if (o.kind === 'sign') {
+    if (o.kind === 'sky') {
+      tex = this.skyTex;
+      s1 = 120;
+      rs = (o.z1 - o.z0) / 12;
+    } else if (o.kind === 'sign') {
       tex = this.signTex[o.variant % 3];
       s1 = 48;
       rs = (o.z1 - o.z0) / 24;
@@ -696,7 +1110,7 @@ export class Renderer {
       rs = (o.z1 - o.z0) / 4;
     }
     const sx = s1 / (o.u1 - o.u0);
-    const colTop = o.kind === 'sign' ? [30, 30, 40] : o.kind === 'pipe' ? [110, 116, 132] : shade(hex(this.D.roof), 1.1);
+    const colTop = o.kind === 'sign' ? [30, 30, 40] : o.kind === 'pipe' ? [110, 116, 132] : o.kind === 'sky' ? [120, 190, 230] : shade(hex(this.D.roof), 1.1);
     // Dessus / dessous
     const z = this.camZ > o.z1 ? o.z1 : this.camZ < o.z0 ? o.z0 : null;
     if (z !== null) {
@@ -716,6 +1130,26 @@ export class Renderer {
           ctx.closePath();
           ctx.fillStyle = rgb(mix(z === o.z1 ? colTop : shade(colTop, 0.4), this.fog, fg));
           ctx.fill();
+          if (o.kind === 'bridge' || o.kind === 'sky') {
+            // Bords lumineux et marquage de la passerelle vue de dessus/dessous
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.strokeStyle = rgb(this.streetCol, 0.6 * (1 - fg));
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(P[0], P[1]); ctx.lineTo(P[2], P[3]);
+            ctx.moveTo(P[4], P[5]); ctx.lineTo(P[6], P[7]);
+            ctx.stroke();
+            ctx.strokeStyle = rgb([255, 240, 200], 0.25 * (1 - fg));
+            ctx.beginPath();
+            for (let k = 1; k < 10; k++) {
+              const u = o.u0 + ((o.u1 - o.u0) * k) / 10;
+              if (!this.proj(u, ya + 2, z)) continue;
+              const xa = this.px, ya2 = this.py;
+              if (this.proj(u, o.y1 - 2, z)) { ctx.moveTo(xa, ya2); ctx.lineTo(this.px, this.py); }
+            }
+            ctx.stroke();
+            ctx.globalCompositeOperation = 'source-over';
+          }
         }
       }
     }
@@ -1138,20 +1572,17 @@ export class Renderer {
       }
     } else m.drawImage(this.view, ox, oy, W * ps, H * ps);
     if (this.quality.bloom) {
-      const b1 = this.b1.getContext('2d'), b2 = this.b2.getContext('2d');
+      // Bloom en une passe : quart de résolution, on garde les zones vives, on ajoute
+      const b1 = this.b1.getContext('2d');
       b1.globalCompositeOperation = 'source-over';
       b1.imageSmoothingEnabled = true;
       b1.drawImage(this.view, 0, 0, this.b1.width, this.b1.height);
       b1.globalCompositeOperation = 'multiply';
       b1.drawImage(this.b1, 0, 0);
       b1.globalCompositeOperation = 'source-over';
-      b2.imageSmoothingEnabled = true;
-      b2.drawImage(this.b1, 0, 0, this.b2.width, this.b2.height);
       m.imageSmoothingEnabled = true;
       m.globalCompositeOperation = 'lighter';
-      m.globalAlpha = 0.5;
-      m.drawImage(this.b2, ox, oy, cw, ch);
-      m.globalAlpha = 0.3;
+      m.globalAlpha = 0.6;
       m.drawImage(this.b1, ox, oy, cw, ch);
       m.globalAlpha = 1;
       m.globalCompositeOperation = 'source-over';

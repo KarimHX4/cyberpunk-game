@@ -6,7 +6,7 @@ import { Renderer } from './render.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
-import { SHIPS, shipModel, enemyModel, propModel } from './models.js';
+import { SHIPS, shipModel, shipSpan, enemyModel, propModel } from './models.js';
 import { buildStage } from './stage.js';
 import { SPEED } from './ship.js';
 import { loadSave, writeSave, totalStars } from './save.js';
@@ -84,6 +84,7 @@ class Game {
     const sk = SHIPS.find((s) => s.id === id) || SHIPS[0];
     this.shipSkin = sk;
     this.shipModel = shipModel(sk);
+    this.shipSpan = shipSpan(sk);
     const trail = sk.trail === 'rainbow' ? [255, 255, 255] : hex(sk.trail);
     this.shipCol = { engine: hex(sk.engine), trail: sk.trail, trailRGB: trail, police: !!sk.police };
     for (const t of this.trails) {
@@ -383,12 +384,13 @@ class Game {
     q.t += rdt;
     q.n++;
     q.sum += rdt;
-    if (q.t < 2.5) return;
+    if (q.t < 1.5) return;
     const avg = q.sum / q.n;
     q.t = q.n = q.sum = 0;
     const R = this.renderer;
-    if (avg > 0.024 && R.target > 230) {
-      R.target -= 50;
+    // Sous ~48 images/s, on réduit la résolution interne par paliers
+    if (avg > 0.021 && R.target > 220) {
+      R.target -= 40;
       R.resize();
     }
   }
@@ -541,7 +543,8 @@ class Game {
     const cb = Math.cos(S.bank + S.spin), sb = Math.sin(S.bank + S.spin);
     this.trails.forEach((t, i) => {
       const side = i ? 1 : -1;
-      if (!S.gone) t.pts.push({ u: S.u + side * 4.4 * cb, y: S.y - 1.5, z: S.z - side * 4.4 * sb + 0.4 });
+      const sp = this.shipSpan || 4.4;
+      if (!S.gone) t.pts.push({ u: S.u + side * sp * cb, y: S.y - 1.5, z: S.z - side * sp * sb + 0.4 });
       if (t.pts.length > 34 || (S.gone && t.pts.length)) t.pts.shift();
       t.alpha = S.rolling ? 0.95 : 0.6;
       t.w = S.rolling ? 2 : 1;

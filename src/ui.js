@@ -258,7 +258,7 @@ export class UI {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, 80, 80);
       ctx.imageSmoothingEnabled = false;
-      drawStack(ctx, p.model, 40, 48, t * 0.8, 3);
+      drawStack(ctx, p.model, 40, 46, t * 0.8, Math.min(3, 62 / Math.max(p.model.w, p.model.d)));
     }
   }
 

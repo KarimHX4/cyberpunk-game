@@ -110,9 +110,223 @@ function carrierFn(variant) {
 }
 
 const shipCache = new Map();
+// ---------------------------------------------------------------- Autres coques
+// Chaque vaisseau du hangar a sa propre forme. Avant = +x, y = côté tribord.
+// Kanji : intercepteur effilé, ailes en flèche inversée, double dérive.
+function kanjiFn(sk) {
+  const H = hex(sk.hull), HL = shade(H, 1.25), HD = shade(H, 0.65), D = hex(sk.dark);
+  const T = hex(sk.trim), G = hex(sk.glass), E = hex(sk.engine);
+  return (x, y, z) => {
+    const cy = 7.5, dy = Math.abs(y - cy);
+    const w = x < 18 ? 2.2 : 2.2 - (x - 18) * 0.28;
+    const body = x >= 0 && x <= 25 && dy <= w;
+    // Ailes en flèche inversée : le bord d'attaque avance avec l'envergure
+    const wing = dy > 1.5 && dy <= 7.5 && x >= 6 + (dy - 2) * 0.7 && x <= 10 + (dy - 2) * 1.0;
+    if (z === 0) return body && x > 1 && x < 22 ? D : null;
+    if (z === 1) {
+      if (wing) return dy > 6.5 ? T : x % 4 === 0 ? HD : H;
+      if (!body) return null;
+      if (x <= 1) return E;
+      return H;
+    }
+    if (z === 2) {
+      if (!body) return null;
+      if (x >= 24) return [255, 250, 225];
+      if (dy > w - 0.8) return T;
+      return HL;
+    }
+    if (z === 3) {
+      if (x >= 1 && x <= 4 && dy >= 2.2 && dy <= 3.2) return T; // dérives
+      if (body && x >= 14 && x <= 19 && dy <= 1.3) return x === 19 ? G : shade(G, 0.6);
+      return body && x < 14 && dy <= 1.2 ? H : null;
+    }
+    if (z === 4) return x >= 1 && x <= 3 && dy >= 2.2 && dy <= 3.2 ? (x === 1 ? T : HD) : null;
+    return null;
+  };
+}
+
+// Netrunner : catamaran, deux flotteurs reliés à une nacelle centrale.
+function netrunnerFn(sk) {
+  const H = hex(sk.hull), HL = shade(H, 1.3), HD = shade(H, 0.6), D = hex(sk.dark);
+  const T = hex(sk.trim), G = hex(sk.glass), E = hex(sk.engine);
+  return (x, y, z) => {
+    const cy = 7.5, dy = Math.abs(y - cy);
+    const tip = x > 18 ? (x - 18) * 0.5 : 0;
+    const pont = x >= 0 && x <= 21 && dy >= 4.2 + tip * 0.3 && dy <= 6.8 - tip * 0.6;
+    const pod = (x - 12) ** 2 / 20 + dy * dy / 6.5 <= 1;
+    const bridge = x >= 8 && x <= 13 && dy < 4.5;
+    if (z === 0) return pont ? (x <= 1 ? E : D) : pod ? D : null;
+    if (z === 1) {
+      if (pont) return x % 3 === 0 ? T : H; // circuits lumineux
+      if (bridge) return HD;
+      return pod ? H : null;
+    }
+    if (z === 2) {
+      if (pont) return x >= 20 ? [230, 255, 240] : HL;
+      if (bridge) return x === 8 || x === 13 ? T : H;
+      return pod ? H : null;
+    }
+    if (z === 3) {
+      if ((x - 12.5) ** 2 / 12 + dy * dy / 4 <= 1) return x >= 13 ? G : shade(G, 0.55);
+      return pont && x >= 2 && x <= 6 && dy >= 5 && dy <= 6 ? T : null;
+    }
+    if (z === 4) return (x - 12.5) ** 2 / 6 + dy * dy / 2 <= 1 ? shade(G, 1.2) : null;
+    return null;
+  };
+}
+
+// Taxi ambre : cabine carrée, damier, enseigne sur le toit, quatre turbines rondes.
+function taxiFn(sk) {
+  const H = hex(sk.hull), HL = shade(H, 1.2), HD = shade(H, 0.7), D = hex(sk.dark);
+  const T = hex(sk.trim), G = hex(sk.glass), E = hex(sk.engine);
+  return (x, y, z) => {
+    const cy = 7.5, dy = Math.abs(y - cy);
+    const body = x >= 1 && x <= 20 && dy <= 5.5;
+    const fan = [[3, 6.8], [18, 6.8]].some(([fx, fd]) => (x - fx) ** 2 + (dy - fd) ** 2 <= 3.2);
+    if (z === 0) {
+      if (fan) return (x - 3) ** 2 + (dy - 6.8) ** 2 < 1 || (x - 18) ** 2 + (dy - 6.8) ** 2 < 1 ? E : D;
+      return body ? D : null;
+    }
+    if (z === 1) {
+      if (fan) return HD;
+      if (!body) return null;
+      if (x === 1 || x === 20) return [40, 40, 44]; // pare-chocs
+      return H;
+    }
+    if (z === 2) {
+      if (!body) return null;
+      if (x === 20 && dy >= 2.5 && dy <= 4.5) return [255, 250, 220]; // phares
+      if (x === 1 && dy >= 3 && dy <= 5) return [255, 40, 40];
+      if (dy > 4.5) return (x + Math.floor(z)) % 2 ? [20, 20, 22] : [250, 240, 220]; // damier
+      return H;
+    }
+    if (z === 3) return body && dy <= 5 ? (x < 6 || x > 15 ? HL : H) : null;
+    if (z === 4 || z === 5) {
+      const cab = x >= 6 && x <= 15 && dy <= 4.5;
+      if (!cab) return null;
+      if (z === 4 && (dy > 3.5 || x === 15 || x === 6)) return x === 15 ? G : shade(G, 0.7);
+      return z === 5 ? HL : D;
+    }
+    if (z === 6) return x >= 9 && x <= 12 && dy <= 1.6 ? T : null; // enseigne TAXI
+    return null;
+  };
+}
+
+// Chrome : aile delta, verrière bulle, arêtes lumineuses.
+function deltaFn(sk) {
+  const H = hex(sk.hull), HL = shade(H, 1.35), HD = shade(H, 0.6), D = hex(sk.dark);
+  const T = hex(sk.trim), G = hex(sk.glass), E = hex(sk.engine);
+  return (x, y, z) => {
+    const cy = 9.5, dy = Math.abs(y - cy);
+    const w = 9.6 * (1 - x / 25);
+    const plate = x >= 0 && x <= 24 && dy <= w;
+    if (z === 0) {
+      if (!plate || dy > w * 0.5) return null;
+      return x <= 1 ? E : D;
+    }
+    if (z === 1) {
+      if (!plate) return null;
+      if (dy > w - 1) return T;
+      if (x <= 1 && dy <= 3) return E;
+      return (x + Math.round(dy)) % 6 === 0 ? HD : H;
+    }
+    if (z === 2) {
+      if (plate && dy <= w * 0.38) return x > 20 ? T : HL;
+      return x >= 1 && x <= 4 && dy >= 4.5 && dy <= 5.5 ? HD : null;
+    }
+    if (z === 3) {
+      if (x >= 11 && x <= 17 && dy <= 1.6) return x >= 15 ? G : shade(G, 0.6);
+      return x >= 1 && x <= 3 && dy >= 4.5 && dy <= 5.5 ? T : null;
+    }
+    if (z === 4) return x >= 12 && x <= 15 && dy <= 0.8 ? shade(G, 1.3) : null;
+    return null;
+  };
+}
+
+// Oni : coque noire, mandibules avant, lames latérales, cornes, yeux rouges.
+function oniFn(sk) {
+  const H = hex(sk.hull), HL = shade(H, 1.8), D = hex(sk.dark);
+  const T = hex(sk.trim), E = hex(sk.engine);
+  return (x, y, z) => {
+    const cy = 7.5, dy = Math.abs(y - cy);
+    const w = x < 4 ? 2 + x * 0.5 : x < 11 ? 4.2 : 4.2 - (x - 11) * 0.22;
+    const body = x >= 1 && x <= 17 && dy <= w;
+    const prong = x >= 16 && x <= 24 && dy >= 1.6 + (x - 16) * 0.12 && dy <= 3.4 + (x - 16) * 0.05;
+    const blade = dy > 3.5 && dy <= 7.5 && x >= 5 + (dy - 4) * 1.3 && x <= 9 + (dy - 4) * 0.5;
+    const spike = x <= 2 && (dy <= 0.6 || (dy >= 2.5 && dy <= 3.3));
+    if (z === 0) return body && x > 2 ? D : null;
+    if (z === 1) {
+      if (prong) return x >= 23 ? T : H;
+      if (blade) return dy > 6.5 ? T : H;
+      if (spike) return x === 0 ? E : H;
+      return body ? H : null;
+    }
+    if (z === 2) {
+      if (prong && x < 21) return HL;
+      if (!body) return null;
+      if (x >= 14 && x <= 16 && dy >= 1 && dy <= 2.2) return [255, 30, 60]; // yeux
+      if (dy > w - 0.8) return T;
+      return HL;
+    }
+    if (z === 3) return body && dy <= w - 1.4 ? (x === 3 ? E : H) : null;
+    // Cornes qui se recourbent vers l'arrière
+    if (z >= 4 && z <= 6) {
+      const hx = 14 - (z - 4) * 1.5;
+      return Math.abs(x - hx) <= 0.8 && dy >= 1.3 + (z - 4) * 0.5 && dy <= 2.3 + (z - 4) * 0.6 ? (z === 6 ? T : HL) : null;
+    }
+    return null;
+  };
+}
+
+// Légende : fuselage doré traversant une aile annulaire.
+function ringFn(sk) {
+  const H = hex(sk.hull), HL = shade(H, 1.3), HD = shade(H, 0.6), D = hex(sk.dark);
+  const T = hex(sk.trim), G = hex(sk.glass), E = hex(sk.engine);
+  return (x, y, z) => {
+    const cy = 8.5, dy = y - cy, ady = Math.abs(dy);
+    const r = Math.hypot(x - 10, dy);
+    const ring = r >= 6.4 && r <= 8.3;
+    const core = x >= 1 && x <= 22 && ady <= (x > 18 ? 2 - (x - 18) * 0.4 : 2);
+    const strut = (Math.abs(dy) <= 0.6 || Math.abs(x - 10) <= 0.6) && r < 6.5;
+    if (z === 0) return core ? (x <= 1 ? E : D) : ring ? HD : null;
+    if (z === 1) {
+      if (ring) return (Math.round(Math.atan2(dy, x - 10) * 4) & 1) ? T : H;
+      if (core) return x <= 1 ? E : H;
+      return strut ? HD : null;
+    }
+    if (z === 2) {
+      if (ring) return r > 7.6 ? T : HL;
+      if (core) return x >= 21 ? [255, 255, 240] : HL;
+      return null;
+    }
+    if (z === 3) return core && x >= 13 && x <= 18 && ady <= 1.2 ? (x >= 17 ? G : shade(G, 0.6)) : core && ady <= 1 ? H : null;
+    if (z === 4) return x >= 14 && x <= 16 && ady <= 0.6 ? G : null;
+    return null;
+  };
+}
+
+const SHAPES = {
+  spinner: [22, 14, 7, spinnerFn],
+  kanji: [26, 16, 5, kanjiFn],
+  netrunner: [22, 16, 5, netrunnerFn],
+  ambre: [22, 16, 7, taxiFn],
+  chrome: [25, 20, 5, deltaFn],
+  oni: [25, 16, 7, oniFn],
+  legend: [23, 18, 5, ringFn],
+};
+
 export function shipModel(sk) {
-  if (!shipCache.has(sk.id)) shipCache.set(sk.id, buildStack(22, 14, 7, spinnerFn(sk)));
+  if (!shipCache.has(sk.id)) {
+    const [w, d, h, fn] = SHAPES[sk.id] || SHAPES.spinner;
+    shipCache.set(sk.id, buildStack(w, d, h, fn(sk)));
+  }
   return shipCache.get(sk.id);
+}
+
+/** Envergure (unités monde, voxel 0,42) pour placer les traînées au bout des ailes. */
+export function shipSpan(sk) {
+  const [, d] = SHAPES[sk.id] || SHAPES.spinner;
+  return (d / 2) * 0.42 - 0.3;
 }
 
 /** Modèles ennemis. */

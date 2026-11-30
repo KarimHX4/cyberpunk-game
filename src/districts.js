@@ -25,6 +25,19 @@ export const DISTRICTS = [
     haze: '#ff2a6d',
     music: 0,
     level: 0,
+    // Marché de nuit : façades couvertes d'enseignes, foule à parapluies lumineux,
+    // étals, lanternes, vapeur, sol mouillé qui reflète les néons
+    style: {
+      kinds: { block: 30, tiered: 18, needle: 6, slab: 6, low: 14 },
+      height: 1,
+      setback: [0, 8],
+      tex: ['neon', 'grid', 'neon', 'grid', 'concrete', 'neon', 'grid', 'glass'],
+      signs: [0.95, 2, 4],
+      holoGap: [300, 620],
+      holoKinds: [0, 1, 2, 0, 1],
+      blimps: true,
+      ground: 'market',
+    },
     missions: [
       { medals: [25000, 15500, 8000], type: 'raid', name: 'Patrouille du marché', brief: 'Remonte l’avenue du marché de nuit et abats les drones de police. Enchaîne les destructions pour faire grimper le multiplicateur.' },
       { medals: [12000, 7500, 3500], type: 'assault', name: 'Le convoi', brief: 'Un convoi corporatiste traverse Kabuki. Perce son escorte puis abats la canonnière qui le protège.' },
@@ -52,6 +65,21 @@ export const DISTRICTS = [
     haze: '#ff8a2a',
     music: 1,
     level: 1,
+    // Ville fantôme dans la poussière : tours en ruine, béton et tôle rouillée, peu
+    // de lumière, sable, épaves, feux de bidons, statues géantes renversées
+    style: {
+      kinds: { ruin: 42, block: 12, slab: 14, low: 26, tiered: 6 },
+      height: 0.62,
+      setback: [0, 40],
+      tex: ['concrete', 'rust', 'concrete', 'rust', 'grid', 'concrete', 'rust', 'rust'],
+      signs: [0.3, 1, 1],
+      holoGap: [900, 1500],
+      holoKinds: [3, 0],
+      broken: true,
+      blimps: false,
+      sun: '#ffb347',
+      ground: 'wasteland',
+    },
     missions: [
       { medals: [22500, 14000, 7000], type: 'raid', name: 'Tempête de poussière', brief: 'Les tours en ruine grouillent de tourelles automatiques. Passe sous les passerelles et garde ta coque entière.' },
       { medals: [21500, 13500, 7000], type: 'assault', name: 'Le contrebandier', brief: 'Le contrebandier fuit dans sa canonnière. Rattrape-le à travers les mines et les chasseurs.' },
@@ -79,6 +107,20 @@ export const DISTRICTS = [
     haze: '#05d9e8',
     music: 2,
     level: 2,
+    // Quartier d'affaires : flèches de verre immenses, passerelles vitrées au-dessus
+    // de l'avenue, esplanade quadrillée de lumière, trains maglev
+    style: {
+      kinds: { needle: 26, slab: 18, tiered: 26, block: 22, low: 4 },
+      height: 1.45,
+      setback: [0, 10],
+      tex: ['glass', 'glass', 'grid', 'glass', 'concrete', 'glass', 'grid', 'glass'],
+      signs: [0.45, 1, 2],
+      holoGap: [420, 800],
+      holoKinds: [3, 2, 0],
+      blimps: true,
+      skybridges: true,
+      ground: 'plaza',
+    },
     missions: [
       { medals: [29500, 18500, 9500], type: 'raid', name: 'Les flèches de verre', brief: 'Entre les flèches de la Spire, les escadrilles arrivent en masse. Utilise les missiles au bon moment.' },
       { medals: [22000, 14000, 7000], type: 'assault', name: 'L’agent double', brief: 'Un agent fuit vers la couronne à bord d’une canonnière. Il ne doit pas l’atteindre.' },
