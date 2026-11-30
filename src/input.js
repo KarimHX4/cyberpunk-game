@@ -1,17 +1,17 @@
 // Contrôles : un seul pouce suffit.
-//  - glisser à gauche / droite : piloter (relatif, comme un volant)
-//  - toucher bref : boost (invulnérable pendant le boost)
-//  - glisser vers le bas : volte-face
-//  - glisser vers le haut : salve de missiles (quand la jauge est pleine)
-// Clavier : flèches / ZQSD / WASD, espace pour le boost.
+//  - glisser n'importe où : le vaisseau suit le doigt (déplacement relatif, gauche/droite/haut/bas)
+//  - toucher bref : tonneau (invulnérable, renvoie les tirs)
+//  - bouton MISSILES (ou deux doigts) quand la jauge est pleine
+// Clavier : flèches / ZQSD / WASD pour bouger, espace pour le tonneau, E ou M pour les missiles.
 export class Input {
   constructor(el) {
     this.el = el;
-    this.sens = 0.012;
+    this.sens = 0.3;
     this.pointers = new Map();
-    this.steerPx = 0;
+    this.du = 0;
+    this.dz = 0;
     this.keys = new Set();
-    this.events = { boost: false, flip: false, missile: false };
+    this.events = { roll: false, missile: false };
     this.enabled = true;
     this.anyTouch = false;
     this.onGesture = null;
@@ -28,26 +28,23 @@ export class Input {
     e.preventDefault();
     if (e.pointerType === 'touch') this.anyTouch = true;
     try { this.el.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
-    this.pointers.set(e.pointerId, { sx: e.clientX, sy: e.clientY, lx: e.clientX, t0: performance.now(), travel: 0, swiped: false });
+    this.pointers.set(e.pointerId, { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, t0: performance.now() });
+    if (this.pointers.size === 2) {
+      this.events.missile = true;
+      if (this.onGesture) this.onGesture('missile');
+    }
   }
 
   move(e) {
     const p = this.pointers.get(e.pointerId);
     if (!p) return;
     e.preventDefault();
-    const dx = e.clientX - p.lx;
-    p.travel += Math.abs(dx);
+    // Seul le premier doigt pilote
+    if (this.pointers.keys().next().value !== e.pointerId) return;
+    this.du += e.clientX - p.lx;
+    this.dz -= e.clientY - p.ly;
     p.lx = e.clientX;
-    const vy = e.clientY - p.sy, vx = e.clientX - p.sx;
-    // Un geste vertical franc déclenche une action, sinon on tourne
-    if (!p.swiped && Math.abs(vy) > 26 && Math.abs(vy) > Math.abs(vx) * 1.25 && performance.now() - p.t0 < 420) {
-      p.swiped = true;
-      if (vy > 0) this.events.flip = true;
-      else this.events.missile = true;
-      if (this.onGesture) this.onGesture(vy > 0 ? 'flip' : 'missile');
-      return;
-    }
-    if (!p.swiped || Math.abs(dx) > 0) this.steerPx += dx;
+    p.ly = e.clientY;
   }
 
   up(e) {
@@ -56,9 +53,9 @@ export class Input {
     this.pointers.delete(e.pointerId);
     const dt = performance.now() - p.t0;
     const moved = Math.hypot(e.clientX - p.sx, e.clientY - p.sy);
-    if (!p.swiped && dt < 260 && moved < 16) {
-      this.events.boost = true;
-      if (this.onGesture) this.onGesture('boost');
+    if (dt < 230 && moved < 14 && this.pointers.size === 0) {
+      this.events.roll = true;
+      if (this.onGesture) this.onGesture('roll');
     }
   }
 
@@ -67,28 +64,29 @@ export class Input {
     if (isDown) {
       if (this.keys.has(k)) return;
       this.keys.add(k);
-      if (k === ' ' || k === 'enter') { this.events.boost = true; e.preventDefault(); }
-      if (k === 'arrowdown' || k === 's') { this.events.flip = true; e.preventDefault(); }
-      if (k === 'arrowup' || k === 'w' || k === 'z') { this.events.missile = true; e.preventDefault(); }
+      if (k === ' ' || k === 'enter') { this.events.roll = true; e.preventDefault(); }
+      if (k === 'e' || k === 'm' || k === 'shift') this.events.missile = true;
+      if (k.startsWith('arrow')) e.preventDefault();
     } else this.keys.delete(k);
   }
 
-  /** Lit et remet à zéro les entrées de la frame. */
+  /** Lit et remet à zéro les entrées de la frame (déplacements en unités monde). */
   read(dt) {
-    let steer = this.steerPx * this.sens;
-    this.steerPx = 0;
-    const left = this.keys.has('arrowleft') || this.keys.has('a') || this.keys.has('q');
-    const right = this.keys.has('arrowright') || this.keys.has('d');
-    if (left) steer -= 2.7 * dt;
-    if (right) steer += 2.7 * dt;
-    const out = { steer, boost: this.events.boost, flip: this.events.flip, missile: this.events.missile };
-    this.events.boost = this.events.flip = this.events.missile = false;
-    if (!this.enabled) { out.steer = 0; out.boost = out.flip = out.missile = false; }
+    let mu = this.du * this.sens, mz = this.dz * this.sens;
+    this.du = this.dz = 0;
+    const K = this.keys, sp = 75 * dt;
+    if (K.has('arrowleft') || K.has('a') || K.has('q')) mu -= sp;
+    if (K.has('arrowright') || K.has('d')) mu += sp;
+    if (K.has('arrowup') || K.has('w') || K.has('z')) mz += sp;
+    if (K.has('arrowdown') || K.has('s')) mz -= sp;
+    const out = { mu, mz, roll: this.events.roll, missile: this.events.missile };
+    this.events.roll = this.events.missile = false;
+    if (!this.enabled) { out.mu = out.mz = 0; out.roll = out.missile = false; }
     return out;
   }
 
   clear() {
-    this.steerPx = 0;
-    this.events.boost = this.events.flip = this.events.missile = false;
+    this.du = this.dz = 0;
+    this.events.roll = this.events.missile = false;
   }
 }

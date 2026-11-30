@@ -1,5 +1,5 @@
 // Sauvegarde locale (records, médailles, vaisseau, réglages).
-const KEY = 'neon-pursuit.v1';
+const KEY = 'neon-pursuit.v2';
 
 const DEFAULT = {
   best: {},

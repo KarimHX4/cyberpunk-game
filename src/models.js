@@ -63,6 +63,52 @@ function spinnerFn(sk) {
   };
 }
 
+const ENEMY_SKIN = { id: 'enemy', hull: '#2a2d3a', dark: '#0c0d14', trim: '#ff2a6d', glass: '#ff4060', engine: '#ff2a6d', police: true };
+
+// Vaisseau-boss : aile volante massive, réacteurs, cœur lumineux. Avant = +x.
+// frame sert de variante de couleur (0 Kabuki, 1 Ambre, 2 Spire).
+function carrierFn(variant) {
+  const accents = [[255, 42, 109], [255, 140, 30], [60, 220, 255]];
+  const A = accents[variant % 3], AD = shade(A, 0.4);
+  const hullC = [[58, 54, 72], [74, 58, 44], [44, 60, 78]][variant % 3];
+  const H = hullC, HL = shade(H, 1.3), HD = shade(H, 0.65);
+  return (x, y, z) => {
+    const cy = 24.5, dy = Math.abs(y - cy);
+    // Profil en flèche : large à l'arrière, effilé à l'avant
+    const w = x < 8 ? 10 + x * 1.6 : x < 46 ? 23 - Math.max(0, x - 30) * 0.15 : 20.6 - (x - 46) * 0.85;
+    if (x < 0 || x > 69 || dy > w) return null;
+    if (z === 0) {
+      if (dy > w - 3) return null;
+      if (x < 4 && dy > 4 && dy < 18 && dy % 6 < 3) return A; // réacteurs
+      return x % 10 < 2 && dy < 18 ? AD : HD;
+    }
+    if (z <= 3) {
+      if (dy > w - 1) return z === 2 && x % 4 < 2 ? A : HD;
+      if (x <= 1 && dy < 20) return [255, 200, 140];
+      return z === 3 ? H : HD;
+    }
+    if (z <= 6) {
+      if (dy > w - 4) return null;
+      if (z === 5 && dy > w - 5 && x % 3 === 0) return [255, 220, 170];
+      if (x > 50 && dy < 3) return z === 6 ? A : H;
+      return z === 6 ? HL : H;
+    }
+    // Superstructure centrale + tourelles latérales
+    if (z <= 10) {
+      if (x > 16 && x < 50 && dy < 9 - (z - 7)) return z === 10 ? HL : H;
+      if (x > 24 && x < 36 && dy > 13 && dy < 18) return z === 10 ? A : HD; // tourelles
+      return null;
+    }
+    if (z <= 13) {
+      const r = (x - 33) ** 2 + (dy * 1.4) ** 2;
+      if (r < 40 - (z - 11) * 10) return z === 13 ? [255, 255, 255] : A; // cœur
+      if (x > 40 && x < 46 && dy < 2) return HL;
+      return null;
+    }
+    return x > 41 && x < 44 && dy < 1 ? A : null;
+  };
+}
+
 const shipCache = new Map();
 export function shipModel(sk) {
   if (!shipCache.has(sk.id)) shipCache.set(sk.id, buildStack(22, 14, 7, spinnerFn(sk)));
@@ -134,6 +180,17 @@ export function enemyModel(type, frame = 0) {
       const d = (x - 3) ** 2 + (y - 3) ** 2;
       if (z === 0 || z === 3) return d <= 4 ? [60, 60, 70] : null;
       return d <= 9 ? ((x + y + z) % 2 ? [255, 70, 40] : [90, 30, 20]) : null;
+    });
+  } else if (type === 'fighter') {
+    st = buildStack(22, 14, 7, spinnerFn(ENEMY_SKIN));
+  } else if (type === 'carrier') {
+    st = buildStack(70, 50, 15, carrierFn(frame));
+  } else if (type === 'pickup') {
+    st = buildStack(9, 9, 9, (x, y, z) => {
+      const dx = Math.abs(x - 4), dz = Math.abs(z - 4);
+      if (Math.abs(y - 4) > 1) return null;
+      if ((dx <= 1 && dz <= 4) || (dz <= 1 && dx <= 4)) return dx + dz <= 1 ? [230, 255, 230] : [60, 255, 120];
+      return null;
     });
   } else if (type === 'missile') {
     st = buildStack(7, 3, 2, (x, y, z) => (y === 1 || (x < 2 && z === 0) ? (x === 6 ? [255, 255, 255] : x === 0 ? [255, 150, 60] : [200, 205, 215]) : null));

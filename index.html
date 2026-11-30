@@ -7,7 +7,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="description" content="Poursuites en spinner entre les tours d'une mégapole cyberpunk, en sprite stacking." />
+    <meta name="description" content="Shoot them up en spinner dans les avenues d'une mégapole cyberpunk, en sprite stacking." />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="assets/icon-192.png" />
     <link rel="apple-touch-icon" href="assets/icon-192.png" />
@@ -21,25 +21,28 @@
     <!-- HUD de combat -->
     <div id="hud" class="hidden">
       <div id="hud-top">
-        <div class="hud-box">
-          <div id="hud-time">0:00.0</div>
-          <div id="hud-goal"><i class="medal" id="hud-medal"></i><span id="hud-goal-t">0:30.0</span></div>
+        <div class="hud-box" id="hud-scorebox">
+          <div id="hud-score">0</div>
+          <div id="hud-sub"><span id="hud-mult">×1</span><span id="hud-goal"><i class="medal" id="hud-medal"></i><span id="hud-goal-t">0</span></span></div>
         </div>
         <div id="hud-mid">
-          <div id="hud-obj">ABATS LE FUYARD</div>
-          <div id="hud-hp"><div id="hud-hp-fill"></div></div>
-          <div id="hud-warn" class="hidden"></div>
+          <div id="hud-obj"></div>
+          <div id="hud-prog"><div id="hud-prog-fill"></div></div>
         </div>
         <button id="btn-pause" class="icon-btn" aria-label="Pause">❚❚</button>
       </div>
-      <div id="hud-bottom">
-        <div class="bars">
-          <div class="bar"><span>BOUCLIER</span><div class="track"><div id="bar-shield" class="fill shield"></div></div></div>
-          <div class="bar"><span>BOOST</span><div class="track"><div id="bar-boost" class="fill boost"></div></div></div>
-        </div>
-        <div id="special"><span>↑</span><small>MISSILES</small></div>
+      <div id="hud-boss" class="hidden">
+        <div id="boss-name"></div>
+        <div id="boss-bar"></div>
+        <div id="boss-sub"></div>
       </div>
-      <div id="compass" class="hidden"><div class="tip"></div><span id="compass-d">0 m</span></div>
+      <div id="hud-stats">
+        <div class="stat"><span class="ico hull">✚</span><b>COQUE</b><div class="segs" id="seg-hull"></div></div>
+        <div class="stat"><span class="ico">»</span><b>VIT</b><i id="st-spd">0</i></div>
+        <div class="stat"><span class="ico">▲</span><b>ALT</b><i id="st-alt">0</i></div>
+        <div class="stat"><span class="ico boost">●</span><b>BOOST</b><div class="segs" id="seg-boost"></div></div>
+      </div>
+      <button id="btn-missile" aria-label="Missiles"><span class="mico">◆◆</span><small>MSL</small></button>
       <div id="callouts"></div>
       <div id="hint" class="hidden"><div id="hint-glyph"></div><div id="hint-text"></div></div>
       <div id="bigmsg"></div>
@@ -52,7 +55,7 @@
         <div class="logo-bot" data-text="PURSUIT">PURSUIT</div>
         <div class="logo-jp">ネオン・パーシュート</div>
       </div>
-      <p class="tagline">Poursuites en spinner entre les tours de la mégapole</p>
+      <p class="tagline">Shoot them up en spinner entre les tours de la mégapole</p>
       <div class="menu-col">
         <button class="btn primary" id="btn-play">JOUER</button>
         <div class="row">
@@ -85,15 +88,15 @@
         <h3 id="brief-name"></h3>
         <p class="client" id="brief-client"></p>
         <div class="stats">
-          <div><span class="lbl">RECORD</span><b id="brief-best"></b></div>
+          <div><span class="lbl">MEILLEUR SCORE</span><b id="brief-best"></b></div>
         </div>
         <div class="medals" id="brief-medals"></div>
         <div class="controls" id="brief-controls">
-          <div><i class="g g-drag"></i>Glisse ← → pour piloter</div>
-          <div><i class="g g-tap"></i>Touche : boost invincible</div>
-          <div><i class="g g-down"></i>Glisse ↓ : volte-face</div>
-          <div><i class="g g-up"></i>Glisse ↑ : missiles</div>
-          <div class="wide"><i class="g g-fire"></i>Tir automatique sur ce qui est devant toi</div>
+          <div><i class="g g-drag"></i>Glisse : le vaisseau suit ton doigt</div>
+          <div><i class="g g-tap"></i>Touche : tonneau invulnérable</div>
+          <div><i class="g g-up"></i>Bouton MSL ou 2 doigts : missiles</div>
+          <div><i class="g g-fire"></i>Tir automatique et visée assistée</div>
+          <div class="wide"><i class="g g-down"></i>Frôle les tirs ennemis et enchaîne les destructions pour le score</div>
         </div>
       </div>
       <button class="btn primary big" id="btn-go">C'EST PARTI</button>
@@ -104,7 +107,8 @@
       <div class="card results">
         <div class="kicker" id="res-title">MISSION ACCOMPLIE</div>
         <div id="res-medal" class="big-medal"></div>
-        <div id="res-time">0:00.0</div>
+        <div id="res-time">0</div>
+        <div id="res-break"></div>
         <div id="res-record" class="hidden">NOUVEAU RECORD</div>
         <div id="res-sub"></div>
         <div id="res-unlocks"></div>

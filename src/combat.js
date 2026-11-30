@@ -1,472 +1,526 @@
-// Ennemis, tirs, missiles, mines et explosions.
-//  - drone       : drone de police, tourne autour du joueur et tire des rafales
-//  - interceptor : spinner de police rapide qui tente de t'éperonner
-//  - target      : spinner en fuite (mission Traque), largue des mines
-//  - gunship     : croiseur boss avec tourelles, salves circulaires et escadrilles
-import { enemyModel, propModel } from './models.js';
-import { clamp, angDiff, hex, rgb, TAU } from './util.js';
+// Combat : ennemis, tirs du joueur (automatiques, avec visée assistée), salves
+// ennemies (visées, éventails, anneaux, spirales), lasers balayants, missiles.
+import { SPEED, HIT_U, HIT_Z } from './ship.js';
+import { HW, Z_MIN, Z_MAX } from './corridor.js';
+import { POINTS } from './stage.js';
+import { clamp, TAU, rgb } from './util.js';
 
-let NEXT_ID = 1;
+const PINK = [255, 42, 109];
+const ORANGE = [255, 150, 40];
+const VIOLET = [190, 90, 255];
+const FIRE_DT = 0.1;
+const BULLET_V = 470;
 
 export class Combat {
-  constructor(game) {
-    this.g = game;
-    this.reset(null, 0);
+  constructor(M) {
+    this.M = M;
+    this.reset(0);
   }
 
-  reset(city, level) {
-    this.city = city;
-    this.level = level;
+  reset(level) {
+    this.L = level;
     this.enemies = [];
     this.bullets = [];
+    this.ebullets = [];
     this.missiles = [];
-    this.mines = [];
+    this.lasers = [];
     this.rings = [];
     this.lock = null;
     this.fireT = 0;
-    this.gunSide = 1;
-    this.spawnT = 3;
-    this.wanted = { drones: 0, interceptors: 0, every: 8 };
     this.kills = 0;
+    this.shotN = 0;
   }
 
-  get alive() {
-    return this.enemies.filter((e) => !e.dead);
+  get ship() {
+    return this.M.ship;
   }
 
   // ------------------------------------------------------------- Apparitions
-  base(type, x, y, a) {
-    const c = this.city;
-    const e = { id: NEXT_ID++, type, x, y, z: c.cruise + (type === 'gunship' ? 4 : 0), a, v: 70, bank: 0, hitT: 0, fireT: 1 + Math.random(), dead: false, burst: 0, orbit: Math.random() * TAU, jinkT: 0 };
+  add(o) {
+    const e = Object.assign({ t: 0, flash: 0, fireT: 0.6 + Math.random() * 1.2, yaw: Math.PI, pitch: 0, roll: 0, vy: 0, vu: 0, vz: 0, dead: false, lzk: 1, ru: 5, rz: 4, ry: 4, shots: 0 }, o);
+    e.maxhp = e.hp;
+    e.pts = POINTS[e.type] || 0;
     this.enemies.push(e);
     return e;
   }
 
-  spawnDrone(x, y, a = 0) {
-    const e = this.base('drone', x, y, a);
-    Object.assign(e, { hp: 3, maxhp: 3, radius: 6, model: enemyModel('drone', 0), frames: [0, 1, 2].map((f) => enemyModel('drone', f)), v: 80 });
-    return e;
+  drone(u, y, z, mv = {}) {
+    return this.add({ type: 'drone', model: 'drone', vs: 0.8, hp: 3 + this.L, u, y, z, u0: u, z0: z, vy: -28, mv, ru: 5.4, rz: 4.2, maxShots: 1 + this.L, fireT: 0.3 + Math.random() * 1.1 });
   }
 
-  spawnInterceptor(x, y, a = 0) {
-    const e = this.base('interceptor', x, y, a);
-    Object.assign(e, { hp: 6, maxhp: 6, radius: 8, model: propModel('car', 10), v: 90, recoil: 0 });
-    return e;
-  }
-
-  spawnTarget(x, y, a, hp) {
-    const e = this.base('target', x, y, a);
-    Object.assign(e, { hp, maxhp: hp, radius: 9, model: propModel('car', 3), v: 78, wp: null, wpT: 0, evadeT: 0, evadeCd: 2, mineT: 3, escapeT: 0 });
-    return e;
-  }
-
-  spawnGunship(x, y, hp, cx, cy) {
-    const e = this.base('gunship', x, y, 0);
-    Object.assign(e, {
-      hp, maxhp: hp, radius: 24, model: enemyModel('gunship'), v: 34, cx, cy, orbitT: 0, ringT: 5, waveT: 8, phase: 1,
-      turrets: [[10, -9], [10, 9], [-10, 0]].map(([ox, oy], i) => ({ ox, oy, aim: 0, fireT: 1 + i * 0.5, model: enemyModel('turret') })),
+  fighter(side, k) {
+    const S = this.ship;
+    return this.add({
+      type: 'fighter', model: 'fighter', vs: 0.52, hp: 6 + 2 * this.L, u: side * (12 + k * 9), y: S.y - 60 - k * 18, z: Z_MIN - 14,
+      tz: -10 + Math.random() * 28, state: 'enter', hold: 150 + Math.random() * 70, yaw: 0, ru: 5, rz: 3, side, holdT: 0, burst: 0,
     });
-    return e;
   }
 
-  /** Apparition hors champ, plutôt derrière ou sur les côtés du joueur. */
-  spawnAround(ship, kind) {
-    const c = this.city;
-    for (let tries = 0; tries < 12; tries++) {
-      const a = ship.a + Math.PI + (Math.random() - 0.5) * 3.2;
-      const r = 230 + Math.random() * 60;
-      const x = ship.x + Math.cos(a) * r, y = ship.y + Math.sin(a) * r;
-      if (!c.freeAt(x, y, 12)) continue;
-      const head = Math.atan2(ship.y - y, ship.x - x);
-      return kind === 'drone' ? this.spawnDrone(x, y, head) : this.spawnInterceptor(x, y, head);
+  turret(side, y, z) {
+    return this.add({ type: 'turret', model: 'turret', vs: 1.05, lzk: 1.4, hp: 5 + this.L, u: side * (HW - 4), y, z, side, ru: 5.5, rz: 4.5, fireT: 0.4 + Math.random() });
+  }
+
+  mine(u, y, z) {
+    return this.add({ type: 'mine', model: 'mine', vs: 1.15, hp: 1, u, y, z, z0: z, ru: 4.2, rz: 4.2, glow: [255, 90, 40], ph: Math.random() * TAU });
+  }
+
+  gunship() {
+    const S = this.ship;
+    return this.add({
+      type: 'gunship', model: 'gunship', vs: 1.05, lzk: 1.25, hp: 190 + 60 * this.L, u: 0, y: S.y + 700, z: 6, yaw: 0, big: true,
+      hold: 195, entering: true, ru: 26, rz: 8, ry: 18, swayU: 22, swayZ: 6, zc: -2, timers: { fan: 1.2, ring: 3.5, drones: 5 },
+    });
+  }
+
+  boss(variant) {
+    const S = this.ship;
+    return this.add({
+      type: 'boss', model: 'carrier' + variant, vs: 1.3, lzk: 1.2, hp: 520 + 160 * this.L, u: 0, y: S.y + 820, z: 8, yaw: 0, big: true,
+      hold: 250, entering: true, ru: 40, rz: 11, ry: 30, swayU: 18, swayZ: 5, zc: -6, phase: 0, spin: 0,
+      timers: { fan: 1.4, ring: 3.2, laser: 3, drones: 4, spiral: 0, side: 0 },
+    });
+  }
+
+  // ------------------------------------------------------------- Tirs ennemis
+  shoot(src, o = {}) {
+    const S = this.ship;
+    const ox = o.du || 0, oz = o.dz || 0;
+    const dy = src.y - S.y;
+    if (dy < 30 || S.dead) return;
+    const s = o.s || 122 + this.L * 12;
+    const T = dy / s;
+    const lead = o.lead === undefined ? 0.45 : o.lead;
+    const tu = S.u + S.vu * T * lead, tz = S.z + S.vz * T * lead;
+    const n = o.n || 1, spread = o.spread || 7;
+    for (let i = 0; i < n; i++) {
+      const off = (i - (n - 1) / 2) * spread;
+      const offZ = o.vert ? off : 0;
+      this.ebullets.push({
+        u: src.u + ox, y: src.y - 2, z: src.z + oz,
+        vu: (tu + (o.vert ? 0 : off) - src.u - ox) / T, vz: (tz + offZ - src.z - oz) / T, vy: SPEED - s,
+        r: o.r || 2.1, col: o.col || PINK, life: 7,
+      });
     }
-    return null;
+    this.M.emit('eshoot', { big: !!o.big, d: dy });
   }
 
-  // ------------------------------------------------------------- IA commune
-  /** Oriente l'ennemi vers un point en contournant les tours. */
-  steer(e, tx, ty, turn, dt) {
-    let want = Math.atan2(ty - e.y, tx - e.x);
-    const c = this.city;
-    const probe = (ang, d) => c.freeAt(e.x + Math.cos(ang) * d, e.y + Math.sin(ang) * d, 9);
-    if (!probe(e.a, 22) || !probe(e.a, 42)) {
-      let best = null;
-      for (const o of [0.5, -0.5, 1, -1, 1.6, -1.6, 2.4, -2.4]) {
-        const ang = e.a + o;
-        if (probe(ang, 22) && probe(ang, 40)) {
-          if (!best || Math.abs(angDiff(ang, want)) < Math.abs(angDiff(best, want))) best = ang;
-        }
-      }
-      if (best !== null) want = best;
+  ring(src, o = {}) {
+    const S = this.ship;
+    const n = o.n || 12, rs = o.rs || 18, s = o.s || 82, ph = o.ph || 0;
+    for (let i = 0; i < n; i++) {
+      const a = ph + (i / n) * TAU;
+      this.ebullets.push({ u: src.u + (o.du || 0), y: src.y - 4, z: src.z, vu: Math.cos(a) * rs, vz: Math.sin(a) * rs * 0.75, vy: SPEED - s, r: o.r || 2.3, col: o.col || VIOLET, life: 8 });
     }
-    const d = clamp(angDiff(e.a, want), -turn * dt, turn * dt);
-    e.a += d;
-    e.bank += (clamp(-d / Math.max(dt, 1e-4) * 0.3, -1, 1) - e.bank) * Math.min(1, dt * 6);
+    this.M.emit('ringshot', { d: src.y - S.y });
   }
 
-  move(e, dt) {
-    e.x += Math.cos(e.a) * e.v * dt;
-    e.y += Math.sin(e.a) * e.v * dt;
-    if (e.type === 'gunship') return;
-    const hit = this.city.hitAt(e.x, e.y, e.radius, e.z);
-    if (hit) {
-      e.x += hit.nx * (hit.pen + 0.5);
-      e.y += hit.ny * (hit.pen + 0.5);
-      e.a = Math.atan2(Math.sin(e.a) + hit.ny * 1.5, Math.cos(e.a) + hit.nx * 1.5);
-    }
+  laser(src, kind) {
+    const S = this.ship;
+    const dir = S.u > src.u ? -1 : 1;
+    if (kind === 'h') this.lasers.push({ src, kind, u: S.u - dir * 34, z: S.z, vu: dir * (38 + this.L * 6), vz: 0, t: 0, tele: 0.85, dur: 1.6, col: PINK, y: src.y });
+    else this.lasers.push({ src, kind, u: S.u, z: S.z > 2 ? Z_MIN - 4 : Z_MAX + 4, vu: 0, vz: (S.z > 2 ? 1 : -1) * (32 + this.L * 5), t: 0, tele: 0.85, dur: 1.7, col: ORANGE, y: src.y });
+    this.M.emit('laser');
   }
 
-  shoot(x, y, z, ang, speed, dmg, col, enemy, life = 2) {
-    this.bullets.push({ x, y, z, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed, dmg, life, enemy, col, css: rgb(col, enemy ? 0.95 : 0.9), grazed: false });
-  }
+  // ------------------------------------------------------------- Mise à jour
+  update(dt, inp) {
+    const S = this.ship, M = this.M;
+    for (const e of this.enemies) if (!e.dead) this.behave(e, dt);
 
-  aimAt(e, ship, speed) {
-    const dx = ship.x - e.x, dy = ship.y - e.y;
-    const t = Math.hypot(dx, dy) / speed;
-    return Math.atan2(dy + ship.vy * t * 0.8, dx + ship.vx * t * 0.8);
-  }
-
-  // ------------------------------------------------------------- Boucle
-  update(dt, ship, inp) {
-    const g = this.g, L = this.level;
-    // Police : renforts réguliers selon le niveau de recherche
-    this.spawnT -= dt;
-    if (this.spawnT <= 0 && !ship.dead) {
-      this.spawnT = this.wanted.every;
-      const drones = this.enemies.filter((e) => e.type === 'drone' && !e.dead).length;
-      const inter = this.enemies.filter((e) => e.type === 'interceptor' && !e.dead).length;
-      if (drones < this.wanted.drones) this.spawnAround(ship, 'drone');
-      if (inter < this.wanted.interceptors) this.spawnAround(ship, 'interceptor');
-    }
-
-    for (const e of this.enemies) {
-      if (e.dead) continue;
-      e.hitT = Math.max(0, e.hitT - dt);
-      const dx = ship.x - e.x, dy = ship.y - e.y, dist = Math.hypot(dx, dy);
-      e.dist = dist;
-      if (e.type === 'drone') {
-        // Se place dans un créneau autour du joueur et tire par rafales
-        e.orbit += dt * 0.4;
-        const r = 58;
-        const oa = ship.a + Math.PI + Math.sin(e.orbit) * 1.3;
-        this.steer(e, ship.x + Math.cos(oa) * r, ship.y + Math.sin(oa) * r, 3.4, dt);
-        e.v = dist > 150 ? 108 : dist > 70 ? 86 : 70;
-        this.move(e, dt);
-        e.model = e.frames[Math.floor(g.time * 30 + e.id) % 3];
-        e.fireT -= dt;
-        if (e.fireT <= 0 && dist < 175 && !ship.dead) {
-          e.burst = 3;
-          e.fireT = 2.1 - L * 0.35 + Math.random() * 0.6;
-        }
-        if (e.burst > 0) {
-          e.burstT = (e.burstT || 0) - dt;
-          if (e.burstT <= 0) {
-            e.burstT = 0.13;
-            e.burst--;
-            this.shoot(e.x, e.y, e.z, this.aimAt(e, ship, 150) + (Math.random() - 0.5) * 0.12, 150, 5 + L, [255, 40, 80], true);
-            g.emit('eshoot', { e });
-          }
-        }
-      } else if (e.type === 'interceptor') {
-        e.recoil -= dt;
-        const lead = 0.5;
-        if (e.recoil > 0) this.steer(e, e.x - dx, e.y - dy, 2.4, dt);
-        else this.steer(e, ship.x + ship.vx * lead, ship.y + ship.vy * lead, 2.3 + L * 0.3, dt);
-        e.v = 96 + L * 10;
-        this.move(e, dt);
-        e.fireT -= dt;
-        if (e.fireT <= 0 && dist < 160 && Math.abs(angDiff(e.a, Math.atan2(dy, dx))) < 0.3) {
-          e.fireT = 1.3 - L * 0.2;
-          this.shoot(e.x, e.y, e.z, this.aimAt(e, ship, 170), 170, 6 + L, [255, 60, 60], true);
-          g.emit('eshoot', { e });
-        }
-        if (dist < e.radius + ship.radius && e.recoil <= 0) {
-          e.recoil = 1.2;
-          if (ship.damage(10 + L * 2, g)) g.emit('ram', { x: e.x, y: e.y });
-          this.hit(e, 2, ship);
-          ship.vx += Math.cos(e.a) * 60;
-          ship.vy += Math.sin(e.a) * 60;
-        }
-      } else if (e.type === 'target') {
-        this.updateTarget(e, ship, dt, dist);
-      } else if (e.type === 'gunship') {
-        this.updateGunship(e, ship, dt, dist);
-      }
-      // Collision générique (drones)
-      if (e.type === 'drone' && dist < e.radius + ship.radius) {
-        if (ship.damage(9 + L * 2, g)) g.emit('ram', { x: e.x, y: e.y });
-        this.hit(e, 99, ship);
-      }
-    }
-
-    // --- Tir automatique du joueur sur la cible dans son cône
-    this.lock = null;
-    if (!ship.dead) {
-      let best = null, bestScore = Infinity;
-      const fx = Math.cos(ship.a), fy = Math.sin(ship.a);
-      for (const e of this.enemies) {
-        if (e.dead) continue;
-        const dx = e.x - ship.x, dy = e.y - ship.y, d = Math.hypot(dx, dy);
-        const range = e.type === 'gunship' ? 200 : 170;
-        if (d > range + e.radius) continue;
-        const ang = Math.abs(angDiff(ship.a, Math.atan2(dy, dx)));
-        const cone = 0.42 + Math.atan2(e.radius, d);
-        if (ang > cone) continue;
-        const sc = ang * 90 + d * 0.35 - (e.type === 'target' ? 30 : 0);
-        if (sc < bestScore) { bestScore = sc; best = e; }
-      }
-      this.lock = best;
+    // Tir automatique avec visée assistée
+    this.updateLock();
+    if (M.active && M.firing && !S.dead) {
       this.fireT -= dt;
-      if (best && this.fireT <= 0) {
-        this.fireT = 0.095;
-        this.gunSide *= -1;
-        const t = best.dist / 330;
-        let aim = Math.atan2(best.y + Math.sin(best.a) * best.v * t - ship.y, best.x + Math.cos(best.a) * best.v * t - ship.x);
-        aim = ship.a + clamp(angDiff(ship.a, aim), -0.3, 0.3);
-        const ox = -fy * 4.5 * this.gunSide, oy = fx * 4.5 * this.gunSide;
-        this.shoot(ship.x + ox + fx * 8, ship.y + oy + fy * 8, ship.z + 3, aim, 330, 1, g.shipCol.trail === 'rainbow' ? [255, 255, 255] : g.shipCol.trailRGB, false, 0.62);
-        g.emit('shoot');
+      while (this.fireT <= 0) {
+        this.fireT += FIRE_DT;
+        this.fire();
       }
-      // --- Missiles à tête chercheuse
-      if (inp.missile && ship.special >= 100) {
-        ship.special = 0;
-        const targets = this.enemies.filter((e) => !e.dead).sort((a, b) => a.dist - b.dist).slice(0, 6);
-        for (let i = 0; i < 6; i++) {
-          const side = i % 2 ? 1 : -1;
-          const a = ship.a + side * (0.6 + Math.floor(i / 2) * 0.35);
-          this.missiles.push({ x: ship.x, y: ship.y, z: ship.z + 2, a, v: 120, t: 0, target: targets.length ? targets[i % targets.length] : null });
+    }
+    if (inp.missile && S.special >= 100 && !S.dead && M.active) this.fireMissiles();
+
+    this.updateBullets(dt);
+    this.updateEnemyBullets(dt);
+    this.updateLasers(dt);
+    this.updateMissiles(dt);
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      r.t += dt;
+      r.y += (r.vy || 0) * dt;
+      if (r.t >= r.max) this.rings.splice(i, 1);
+    }
+    // Ménage
+    this.enemies = this.enemies.filter((e) => !e.dead && e.y > S.y - 45 && e.y < S.y + 1400);
+    if (this.lock && (this.lock.dead || !this.enemies.includes(this.lock))) this.lock = null;
+  }
+
+  updateLock() {
+    const S = this.ship;
+    let best = null, bs = Infinity;
+    for (const e of this.enemies) {
+      if (e.dead || e.entering) continue;
+      const dy = e.y - S.y;
+      if (dy < 18 || dy > (e.big ? 520 : 400)) continue;
+      const du = Math.abs(e.u - S.u), dz = Math.abs(e.z - S.z);
+      if (du > e.ru + 9 + dy * 0.1 || dz > e.rz + 8 + dy * 0.08) continue;
+      const sc = dy * 0.5 + du * 4 + dz * 4 - (e.big ? 200 : 0);
+      if (sc < bs) { bs = sc; best = e; }
+    }
+    this.lock = best;
+  }
+
+  fire() {
+    const S = this.ship, e = this.lock;
+    this.shotN++;
+    for (const side of [-1, 1]) {
+      const b = { u: S.u + side * 2.6, y: S.y + 5, z: S.z - 0.2, vu: 0, vz: 0, vy: S.v + BULLET_V, col: [120, 240, 255], py: S.y + 5 };
+      if (e) {
+        const rel = b.vy - e.vy;
+        const T = Math.max(0.02, (e.y - b.y) / rel);
+        const tu = e.u + (e.vu || 0) * T + (e.big ? side * 4 : 0), tz = e.z + (e.vz || 0) * T;
+        b.vu = clamp((tu - b.u) / T, -260, 260);
+        b.vz = clamp((tz - b.z) / T, -200, 200);
+      }
+      this.bullets.push(b);
+    }
+    if (this.shotN % 2 === 0) this.M.emit('shoot');
+  }
+
+  fireMissiles() {
+    const S = this.ship;
+    const targets = this.enemies.filter((e) => !e.dead && !e.entering && e.y - S.y > 15 && e.y - S.y < 700).sort((a, b) => (b.big ? 1 : 0) - (a.big ? 1 : 0) || a.y - b.y);
+    if (!targets.length) return;
+    S.special = 0;
+    for (let i = 0; i < 8; i++) {
+      const t = targets[i % targets.length];
+      const a = (i / 8) * TAU;
+      this.missiles.push({ u: S.u, y: S.y, z: S.z, vu: Math.cos(a) * 70, vz: Math.sin(a) * 50 + 20, vy: S.v + 60, target: t, life: 3.5, trail: [], tt: 0, delay: i * 0.04 });
+    }
+    this.M.emit('missiles');
+  }
+
+  behave(e, dt) {
+    const S = this.ship, L = this.L;
+    e.t += dt;
+    e.flash = Math.max(0, e.flash - dt);
+    const pu = e.u, pz = e.z, py0 = e.y;
+    const dy = e.y - S.y;
+    const live = this.M.active && !S.dead;
+    switch (e.type) {
+      case 'drone': {
+        e.y += e.vy * dt;
+        const mv = e.mv;
+        if (mv.amp) e.u = e.u0 + Math.sin(e.t * (mv.f || 1.4) + (mv.ph || 0)) * mv.amp;
+        if (mv.zamp) e.z = e.z0 + Math.sin(e.t * (mv.f || 1.4) * 0.7 + (mv.ph || 0)) * mv.zamp;
+        e.yaw = Math.PI + Math.sin(e.t * 2 + e.u0) * 0.2;
+        e.roll = Math.sin(e.t * (mv.f || 1.4) + (mv.ph || 0)) * 0.3;
+        if (live && dy > 130 && dy < 470 && e.shots < e.maxShots) {
+          e.fireT -= dt;
+          if (e.fireT <= 0) {
+            e.fireT = 1.1 + Math.random() * 1.2 - L * 0.2;
+            if (Math.random() < 0.7 + L * 0.1) {
+              this.shoot(e, { col: PINK });
+              e.shots++;
+            }
+          }
         }
-        g.emit('missiles');
+        break;
       }
+      case 'fighter': {
+        if (e.state === 'enter') {
+          e.y += (S.v + 115) * dt;
+          e.z += (e.tz - e.z) * Math.min(1, dt * 1.6);
+          e.pitch = 0.25;
+          if (dy > e.hold) { e.state = 'hold'; e.pitch = 0; }
+        } else if (e.state === 'hold') {
+          e.holdT += dt;
+          e.y += (S.v + (S.y + e.hold - e.y) * 1.5) * dt;
+          e.u += (Math.sin(e.t * 0.9 + e.side) * 30 - e.u) * Math.min(1, dt * 1.2);
+          e.z += (e.tz + Math.sin(e.t * 1.3) * 6 - e.z) * Math.min(1, dt * 1.2);
+          if (live) {
+            e.fireT -= dt;
+            if (e.fireT <= 0) {
+              this.shoot(e, { col: ORANGE, s: 130 + L * 12 });
+              e.burst++;
+              if (e.burst >= 2 + L) { e.burst = 0; e.fireT = 2.1 - L * 0.25 + Math.random() * 0.6; } else e.fireT = 0.14;
+            }
+          }
+          if (e.holdT > 8 + L) e.state = 'leave';
+        } else {
+          e.y += (S.v + 160) * dt;
+          e.z += 25 * dt;
+        }
+        e.roll = clamp(-(e.u - pu) / Math.max(dt, 1e-3) * 0.02, -0.8, 0.8);
+        break;
+      }
+      case 'turret': {
+        e.yaw = Math.atan2(S.u - e.u, S.y - e.y);
+        if (live && dy > 90 && dy < 520) {
+          e.fireT -= dt;
+          if (e.fireT <= 0) {
+            e.fireT = 1.4 - L * 0.2 + Math.random() * 0.5;
+            this.shoot(e, { col: ORANGE, n: L >= 1 ? 2 : 1, spread: 6, s: 125 + L * 12, lead: 0.3 });
+          }
+        }
+        break;
+      }
+      case 'mine':
+        e.z = e.z0 + Math.sin(e.t * 2 + e.ph) * 1.5;
+        e.yaw = e.t * 1.5;
+        break;
+      case 'gunship':
+        this.holder(e, dt);
+        if (!e.entering && live) this.gunshipAttack(e, dt);
+        break;
+      case 'boss':
+        this.holder(e, dt);
+        if (!e.entering && live) this.bossAttack(e, dt);
+        break;
+    }
+    if (dt > 0) {
+      e.vu = (e.u - pu) / dt;
+      e.vz = (e.z - pz) / dt;
+      e.vy = (e.y - py0) / dt;
     }
 
-    // --- Projectiles
-    const c = this.city;
-    for (let i = this.bullets.length - 1; i >= 0; i--) {
-      const b = this.bullets[i];
-      b.life -= dt;
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      let gone = b.life <= 0;
-      if (!gone && c.hitAt(b.x, b.y, 0.5, b.z)) {
-        gone = true;
-        g.sparks(b.x, b.y, b.z, 3, b.col);
+    // Collision avec le vaisseau
+    if (!e.big && !S.dead && Math.abs(e.y - S.y) < e.ry + 2 && Math.abs(e.u - S.u) < e.ru * 0.8 + HIT_U * 0.7 && Math.abs(e.z - S.z) < e.rz * 0.8 + HIT_Z) {
+      if (S.rolling) {
+        this.kill(e, 'ram');
+      } else {
+        const hurt = S.damage(e.type === 'mine' ? 16 : 18, this.M, 'ram');
+        if (hurt || S.inv > 0) this.kill(e, hurt ? 'crash' : 'ram');
       }
-      if (!gone && b.enemy) {
-        const d = Math.hypot(b.x - ship.x, b.y - ship.y);
-        if (d < ship.radius && !ship.dead) {
-          if (ship.damage(b.dmg, g)) {
-            gone = true;
-            g.sparks(b.x, b.y, b.z, 6, [255, 80, 120]);
-          } else if (!b.grazed) {
-            b.grazed = true;
-            g.emit('dodge');
-          }
-        }
-      } else if (!gone) {
-        for (const e of this.enemies) {
-          if (e.dead) continue;
-          if (Math.hypot(b.x - e.x, b.y - e.y) < e.radius) {
-            this.hit(e, b.dmg, ship);
-            g.sparks(b.x, b.y, b.z, 3, [255, 230, 180]);
-            gone = true;
-            break;
-          }
-        }
-        if (!gone) for (const m of this.mines) {
-          if (!m.dead && Math.hypot(b.x - m.x, b.y - m.y) < 5) { this.blowMine(m, ship, false); gone = true; break; }
-        }
-      }
-      if (gone) this.bullets.splice(i, 1);
     }
-    for (let i = this.missiles.length - 1; i >= 0; i--) {
-      const m = this.missiles[i];
-      m.t += dt;
-      m.v = Math.min(240, m.v + 300 * dt);
-      if (m.target && m.target.dead) m.target = this.enemies.find((e) => !e.dead) || null;
-      if (m.target && m.t > 0.15) {
-        const want = Math.atan2(m.target.y - m.y, m.target.x - m.x);
-        m.a += clamp(angDiff(m.a, want), -6 * dt, 6 * dt);
+  }
+
+  holder(e, dt) {
+    const S = this.ship;
+    if (e.entering) {
+      e.vy = S.v - 70;
+      if (e.y - S.y <= e.hold) {
+        e.entering = false;
+        this.M.emit('bossReady', { e });
       }
-      m.x += Math.cos(m.a) * m.v * dt;
-      m.y += Math.sin(m.a) * m.v * dt;
-      if (Math.random() < 0.8) g.particles.push({ x: m.x, y: m.y, z: m.z, vx: 0, vy: 0, vz: 0, g: 0, life: 0.35, max: 0.35, size: 1.2, css: 'rgba(255,170,90,0.7)' });
-      let boom = m.t > 3 || c.hitAt(m.x, m.y, 1, m.z);
+    } else e.vy = S.v + (S.y + e.hold - e.y) * 1.2;
+    e.y += e.vy * dt;
+    e.u += (Math.sin(e.t * 0.42) * e.swayU - e.u) * Math.min(1, dt * 1.5);
+    e.z += (e.zc + Math.sin(e.t * 0.7) * e.swayZ - e.z) * Math.min(1, dt * 1.5);
+    e.roll = clamp(-(Math.cos(e.t * 0.42) * e.swayU * 0.42) * 0.02, -0.3, 0.3);
+  }
+
+  gunshipAttack(e, dt) {
+    const T = e.timers, L = this.L, low = e.hp < e.maxhp * 0.5;
+    T.fan -= dt;
+    T.ring -= dt;
+    T.drones -= dt;
+    if (T.fan <= 0) {
+      T.fan = 1.5 - L * 0.15 - (low ? 0.25 : 0);
+      e.side = -(e.side || 1);
+      this.shoot(e, { du: e.side * 11, dz: 2, n: 3 + L, spread: 7, col: ORANGE, s: 118 + L * 10, big: true });
+    }
+    if ((L >= 1 || low) && T.ring <= 0) {
+      T.ring = 4.5 - L * 0.5;
+      this.ring(e, { n: 10 + 2 * L, rs: 17, s: 80, ph: e.t });
+    }
+    if (low && T.drones <= 0) {
+      T.drones = 6.5 - L;
+      for (const s of [-1, 1]) this.drone(e.u + s * 14, e.y - 10, e.z, { amp: 10, f: 1.5, ph: s });
+    }
+  }
+
+  bossAttack(e, dt) {
+    const T = e.timers, L = this.L;
+    const frac = e.hp / e.maxhp;
+    const phase = frac > 0.66 ? 0 : frac > 0.33 ? 1 : 2;
+    if (phase !== e.phase) {
+      e.phase = phase;
+      e.flash = 0.4;
+      this.M.emit('phase', { e, phase });
+      T.fan = 1.5;
+      T.ring = 2.5;
+      T.laser = 1.5;
+      T.drones = 2.5;
+    }
+    for (const k in T) T[k] -= dt;
+    if (T.fan <= 0) {
+      T.fan = [1.35, 1.7, 2.2][phase] - L * 0.12;
+      T.side = T.side > 0 ? -1 : 1;
+      this.shoot(e, { du: T.side * 18, dz: 3, n: 5 + L + (phase === 1 ? 2 : 0), spread: 6, col: PINK, s: 115 + L * 10, big: true });
+    }
+    if (phase === 0 && T.ring <= 0) {
+      T.ring = 3.8 - L * 0.4;
+      this.ring(e, { n: 12 + 2 * L, rs: 18, s: 80, ph: e.t * 0.7 });
+    }
+    if (phase >= 1 && T.laser <= 0) {
+      T.laser = phase === 1 ? 5.2 - L * 0.4 : 6.5 - L * 0.5;
+      this.laser(e, phase === 2 && L >= 1 && Math.random() < 0.5 ? 'v' : 'h');
+    }
+    if (phase >= 1 && T.drones <= 0) {
+      T.drones = 7.5 - L;
+      for (let i = 0; i < 3; i++) this.drone(e.u + (i - 1) * 16, e.y - 12, e.z + (i === 1 ? 6 : -2), { amp: 12, f: 1.3, ph: i });
+    }
+    if (phase === 2 && T.spiral <= 0) {
+      T.spiral = 0.16 - L * 0.015;
+      e.spin += 0.42;
+      const n = 2 + (L >= 2 ? 1 : 0);
+      for (let i = 0; i < n; i++) {
+        const a = e.spin + (i / n) * TAU;
+        this.ebullets.push({ u: e.u, y: e.y - 6, z: e.z + 2, vu: Math.cos(a) * 20, vz: Math.sin(a) * 15, vy: SPEED - 78, r: 2.1, col: VIOLET, life: 8 });
+      }
+    }
+  }
+
+  // ------------------------------------------------------------- Projectiles
+  updateBullets(dt) {
+    const S = this.ship;
+    const list = this.bullets;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const b = list[i];
+      const py = b.y;
+      b.u += b.vu * dt;
+      b.y += b.vy * dt;
+      b.z += b.vz * dt;
+      let hit = false;
       for (const e of this.enemies) {
-        if (!e.dead && Math.hypot(m.x - e.x, m.y - e.y) < e.radius + 2) {
-          this.hit(e, e.type === 'gunship' || e.type === 'target' ? 5 : 6, ship);
-          boom = true;
+        if (e.dead || e.entering) continue;
+        const ey = e.y;
+        if (py - e.ry > ey || b.y + e.ry < ey) continue;
+        if (Math.abs(b.u - e.u) < e.ru && Math.abs(b.z - e.z) < e.rz) {
+          this.hit(e, 1);
+          this.M.spark(b.u, e.y - (e.big ? e.ry * 0.5 : 0), b.z, e.vy, e.big ? [255, 220, 150] : [180, 240, 255]);
+          hit = true;
           break;
         }
       }
-      if (boom) {
-        this.explode(m.x, m.y, m.z, 0.6, [255, 170, 80]);
-        this.missiles.splice(i, 1);
-      }
+      if (hit || b.y > S.y + 440) list.splice(i, 1);
     }
-    // --- Mines
-    for (const m of this.mines) {
-      if (m.dead) continue;
+  }
+
+  updateEnemyBullets(dt) {
+    const S = this.ship, M = this.M, L = this.L;
+    const list = this.ebullets;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const b = list[i];
+      const rel0 = b.y - S.y;
+      b.u += b.vu * dt;
+      b.y += b.vy * dt;
+      b.z += b.vz * dt;
+      b.life -= dt;
+      const rel1 = b.y - S.y;
+      let gone = b.life <= 0 || rel1 < -30;
+      if (!b.passed && rel0 > 0 && rel1 <= 0 && !S.dead) {
+        b.passed = true;
+        // Position au moment du croisement
+        const k = rel0 / (rel0 - rel1);
+        const bu = b.u - b.vu * dt * (1 - k), bz = b.z - b.vz * dt * (1 - k);
+        const du = Math.abs(bu - S.u), dz = Math.abs(bz - S.z);
+        if (du < HIT_U * 0.72 + b.r * 0.6 && dz < HIT_Z + b.r * 0.6) {
+          if (S.rolling) M.onDeflect(b);
+          else S.damage(9 + L * 2, M, 'shot');
+          gone = true;
+          M.spark(S.u, S.y + 2, S.z, S.v, S.rolling ? [150, 240, 255] : [255, 120, 100]);
+        } else if (Math.hypot(du / 1.3, dz) < 9) M.onGraze(b);
+      }
+      if (gone) list.splice(i, 1);
+    }
+  }
+
+  updateLasers(dt) {
+    const S = this.ship;
+    for (let i = this.lasers.length - 1; i >= 0; i--) {
+      const l = this.lasers[i];
+      l.t += dt;
+      l.y = l.src.y - 8;
+      if (l.t >= l.tele) {
+        l.u += l.vu * dt;
+        l.z += l.vz * dt;
+        if (!S.dead && !S.rolling && Math.abs(S.u - l.u) < 3.8 && Math.abs(S.z - l.z) < 3.2) S.damage(15 + this.L * 2, this.M, 'laser');
+      }
+      if (l.t > l.tele + l.dur || l.src.dead) this.lasers.splice(i, 1);
+    }
+  }
+
+  updateMissiles(dt) {
+    const S = this.ship;
+    for (let i = this.missiles.length - 1; i >= 0; i--) {
+      const m = this.missiles[i];
       m.life -= dt;
-      m.arm -= dt;
-      if (m.life <= 0) { this.blowMine(m, ship, false); continue; }
-      if (m.arm <= 0 && Math.hypot(m.x - ship.x, m.y - ship.y) < 12) this.blowMine(m, ship, true);
-    }
-    this.mines = this.mines.filter((m) => !m.dead);
-    // --- Anneaux d'onde de choc
-    for (let i = this.rings.length - 1; i >= 0; i--) {
-      this.rings[i].t += dt;
-      if (this.rings[i].t >= this.rings[i].max) this.rings.splice(i, 1);
-    }
-    this.enemies = this.enemies.filter((e) => !e.dead || e.keep);
-  }
-
-  updateTarget(e, ship, dt, dist) {
-    const c = this.city, g = this.g, L = this.level;
-    // Choisit une destination loin du joueur
-    e.wpT -= dt;
-    if (!e.wp || e.wpT <= 0 || Math.hypot(e.wp.x - e.x, e.wp.y - e.y) < 40) {
-      let best = null, bs = -Infinity;
-      for (let k = 0; k < 10; k++) {
-        const s = c.spots[Math.floor(Math.random() * c.spots.length)];
-        const dS = Math.hypot(s.x - ship.x, s.y - ship.y), dE = Math.hypot(s.x - e.x, s.y - e.y);
-        if (dE < 90) continue;
-        const toward = Math.cos(angDiff(Math.atan2(s.y - e.y, s.x - e.x), Math.atan2(e.y - ship.y, e.x - ship.x)));
-        const sc = dS * 0.6 + toward * 120 - dE * 0.2;
-        if (sc > bs) { bs = sc; best = s; }
+      if (m.delay > 0) {
+        m.delay -= dt;
+        m.u = S.u;
+        m.y = S.y;
+        m.z = S.z;
+        continue;
       }
-      e.wp = best || e.wp;
-      e.wpT = 4 + Math.random() * 2;
-    }
-    // Esquives : coups d'accélérateur et zigzags quand on le colle
-    e.evadeCd -= dt;
-    e.evadeT -= dt;
-    if (dist < 75 && e.evadeCd <= 0) {
-      e.evadeT = 1.1;
-      e.evadeCd = 4.5 - L * 0.8;
-      e.jink = (Math.random() < 0.5 ? -1 : 1) * 0.9;
-    }
-    let tx = e.wp ? e.wp.x : e.x + Math.cos(e.a) * 100, ty = e.wp ? e.wp.y : e.y + Math.sin(e.a) * 100;
-    if (e.evadeT > 0) {
-      const a = e.a + e.jink;
-      tx = e.x + Math.cos(a) * 80;
-      ty = e.y + Math.sin(a) * 80;
-    }
-    this.steer(e, tx, ty, 2.6 + L * 0.3, dt);
-    const base = 80 + L * 5;
-    // Élastique : plus lent quand il est loin, pour que la poursuite reste tendue
-    const rubber = dist > 260 ? -14 : dist > 160 ? -6 : 0;
-    e.v += ((e.evadeT > 0 ? 118 + L * 8 : base + rubber) - e.v) * Math.min(1, dt * 2.5);
-    this.move(e, dt);
-    // Mines larguées derrière lui
-    e.mineT -= dt;
-    if (e.mineT <= 0 && dist < 150) {
-      e.mineT = 3.6 - L * 0.8;
-      this.mines.push({ id: NEXT_ID++, x: e.x - Math.cos(e.a) * 12, y: e.y - Math.sin(e.a) * 12, z: e.z, life: 9, arm: 0.6, model: enemyModel('mine'), dead: false });
-      g.emit('mine');
-    }
-    // Il s'échappe si on le laisse trop distancer
-    if (dist > 420) e.escapeT += dt;
-    else e.escapeT = Math.max(0, e.escapeT - dt * 2);
-  }
-
-  updateGunship(e, ship, dt, dist) {
-    const g = this.g, L = this.level;
-    e.phase = e.hp > e.maxhp * 0.66 ? 1 : e.hp > e.maxhp * 0.33 ? 2 : 3;
-    // Orbite lente autour du centre de l'arène
-    e.orbitT += dt * 0.09;
-    const R = 120;
-    const tx = e.cx + Math.cos(e.orbitT) * R, ty = e.cy + Math.sin(e.orbitT) * R;
-    const want = Math.atan2(ty - e.y, tx - e.x);
-    e.a += clamp(angDiff(e.a, want), -0.5 * dt, 0.5 * dt);
-    e.v = 30 + e.phase * 4;
-    this.move(e, dt);
-    const ca = Math.cos(e.a), sa = Math.sin(e.a);
-    // Tourelles
-    for (const t of e.turrets) {
-      const tx2 = e.x + t.ox * ca - t.oy * sa, ty2 = e.y + t.ox * sa + t.oy * ca;
-      const aim = Math.atan2(ship.y - ty2, ship.x - tx2);
-      t.aim += clamp(angDiff(t.aim, aim), -2.5 * dt, 2.5 * dt);
-      t.fireT -= dt;
-      if (t.fireT <= 0 && dist < 260 && !ship.dead) {
-        t.fireT = (e.phase === 3 ? 1.5 : 2.1) - L * 0.15 + Math.random() * 0.4;
-        for (let k = -1; k <= 1; k++) this.shoot(tx2 + Math.cos(t.aim) * 9, ty2 + Math.sin(t.aim) * 9, e.z + 14, t.aim + k * 0.22, 120, 5 + L, [255, 90, 40], true, 2.6);
-        g.emit('eshoot', { e, big: true });
+      let t = m.target;
+      if (!t || t.dead) {
+        t = m.target = this.enemies.find((e) => !e.dead && !e.entering && e.y > m.y);
       }
-    }
-    // Salves circulaires
-    if (e.phase >= 2) {
-      e.ringT -= dt;
-      if (e.ringT <= 0) {
-        e.ringT = 4.2 - L * 0.5;
-        const n = 14 + L * 4, off = Math.random() * TAU;
-        for (let i = 0; i < n; i++) this.shoot(e.x, e.y, e.z + 8, off + (i / n) * TAU, 100, 5 + L, [255, 42, 160], true, 3.5);
-        this.rings.push({ x: e.x, y: e.y, z: e.z + 8, r0: 10, r1: 60, t: 0, max: 0.5, col: [255, 42, 160] });
-        g.emit('ringshot');
+      if (t) {
+        const du = t.u - m.u, dy = t.y - m.y, dz = t.z - m.z;
+        const d = Math.hypot(du, dy, dz) || 1;
+        const sp = 300;
+        const k = Math.min(1, dt * 5);
+        m.vu += ((du / d) * sp - m.vu) * k;
+        m.vz += ((dz / d) * sp - m.vz) * k;
+        m.vy += (t.vy + (dy / d) * sp - m.vy) * k;
+        if (d < Math.max(5, t.ru * 0.7)) {
+          this.hit(t, 8);
+          this.explodeFx(m.u, m.y, m.z, 1, [255, 170, 80], t.vy);
+          this.missiles.splice(i, 1);
+          continue;
+        }
+      } else m.vy += 200 * dt;
+      m.u += m.vu * dt;
+      m.y += m.vy * dt;
+      m.z += m.vz * dt;
+      m.tt += dt;
+      if (m.tt > 0.03) {
+        m.tt = 0;
+        m.trail.push({ u: m.u, y: m.y, z: m.z });
+        if (m.trail.length > 6) m.trail.shift();
       }
-    }
-    // Escadrilles
-    if (e.phase === 3) {
-      e.waveT -= dt;
-      if (e.waveT <= 0) {
-        e.waveT = 9 - L;
-        for (let i = 0; i < 2 + L; i++) this.spawnDrone(e.x + (Math.random() - 0.5) * 30, e.y + (Math.random() - 0.5) * 30, e.a + (Math.random() - 0.5) * 2);
-        g.emit('wave');
-      }
-    }
-    if (dist < e.radius + ship.radius) {
-      if (ship.damage(14, g)) {
-        g.emit('ram', { x: e.x, y: e.y });
-        ship.inv = Math.max(ship.inv, 1);
-      }
-      // Rebond franc pour ne pas rester collé à la coque
-      const n = Math.atan2(ship.y - e.y, ship.x - e.x);
-      ship.x = e.x + Math.cos(n) * (e.radius + ship.radius + 2);
-      ship.y = e.y + Math.sin(n) * (e.radius + ship.radius + 2);
-      ship.vx = Math.cos(n) * 130;
-      ship.vy = Math.sin(n) * 130;
-      ship.a = ship.ta = n;
+      if (m.life <= 0) this.missiles.splice(i, 1);
     }
   }
 
-  hit(e, dmg, ship) {
+  // ------------------------------------------------------------- Dégâts
+  hit(e, dmg) {
     if (e.dead) return;
     e.hp -= dmg;
-    e.hitT = 0.12;
-    if (e.type === 'target' || e.type === 'gunship') ship.special = Math.min(100, ship.special + dmg * 0.9);
-    if (e.hp <= 0) {
-      e.dead = true;
-      this.kills++;
-      ship.special = Math.min(100, ship.special + (e.type === 'drone' ? 18 : 25));
-      const big = e.type === 'gunship' ? 3 : e.type === 'target' ? 1.6 : 1;
-      this.explode(e.x, e.y, e.z, big, e.type === 'drone' ? [255, 80, 120] : [255, 160, 60]);
-      this.g.emit('kill', { e });
-    }
+    e.flash = 0.07;
+    if (e.hp <= 0) this.kill(e, 'shot');
+    else if (e.big) this.M.emit('bighit', { e });
   }
 
-  blowMine(m, ship, hurt) {
-    m.dead = true;
-    this.explode(m.x, m.y, m.z, 0.8, [255, 90, 40]);
-    if (hurt) ship.damage(13 + this.level * 2, this.g);
-    else if (Math.hypot(m.x - ship.x, m.y - ship.y) < 16) ship.damage(8, this.g);
+  kill(e, how) {
+    if (e.dead) return;
+    e.dead = true;
+    this.kills++;
+    const size = e.type === 'boss' ? 4 : e.type === 'gunship' ? 3 : e.type === 'fighter' ? 1.4 : 1;
+    this.explodeFx(e.u, e.y, e.z, size, e.type === 'mine' ? [255, 120, 40] : [255, 140, 70], e.vy);
+    this.M.onKill(e, how);
   }
 
-  explode(x, y, z, size, col) {
-    const g = this.g;
-    const n = Math.round(22 * size);
+  explodeFx(u, y, z, size, col, vy = 0) {
+    const M = this.M;
+    const css = rgb(col);
+    M.particles.push({ u, y, z, vu: 0, vy, vz: 0, g: 0, life: 0.35 + size * 0.1, max: 0.35 + size * 0.1, size: 7 * size, glow: true, grow: 1.2, col: [255, 240, 200] });
+    M.particles.push({ u, y, z, vu: 0, vy, vz: 0, g: 0, life: 0.6 + size * 0.15, max: 0.6 + size * 0.15, size: 10 * size, glow: true, grow: 0.8, col });
+    const n = Math.round(10 * size);
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * TAU, s = (30 + Math.random() * 90) * Math.sqrt(size);
-      g.particles.push({ x, y, z, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: (Math.random() - 0.3) * 60, g: 40, life: 0.6, max: 0.6, size: 1.4, css: rgb(col) });
+      const a = Math.random() * TAU, b = (Math.random() - 0.5) * Math.PI;
+      const s = (25 + Math.random() * 45) * Math.sqrt(size);
+      M.particles.push({
+        u, y, z, vu: Math.cos(a) * Math.cos(b) * s, vy: vy + Math.sin(a) * Math.cos(b) * s, vz: Math.sin(b) * s, g: 30,
+        life: 0.5 + Math.random() * 0.6, max: 1.1, size: 0.5 + Math.random() * 0.6, css: Math.random() < 0.5 ? css : '#fff2c8', debris: true,
+      });
     }
-    // Débris qui tombent vers la rue (la perspective les fait rapetisser)
-    for (let i = 0; i < Math.round(8 * size); i++) {
-      const a = Math.random() * TAU, s = 20 + Math.random() * 50;
-      g.particles.push({ x, y, z, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: 10 + Math.random() * 30, g: 140, life: 1.6, max: 1.6, size: 1.6, css: 'rgba(120,110,130,0.9)', debris: true });
+    for (let i = 0; i < Math.round(3 * size); i++) {
+      const a = Math.random() * TAU, s = 10 + Math.random() * 20;
+      M.particles.push({ u, y, z, vu: Math.cos(a) * s, vy: vy + (Math.random() - 0.5) * 20, vz: Math.sin(a) * s, g: 0, life: 0.5, max: 0.5, size: 3 * size, glow: true, col });
     }
-    this.rings.push({ x, y, z, r0: 4, r1: 26 * size, t: 0, max: 0.4 + size * 0.1, col });
-    this.rings.push({ x, y, z, r0: 2, r1: 12 * size, t: 0, max: 0.25, col: [255, 255, 255] });
-    g.emit('explode', { x, y, size });
+    this.rings.push({ u, y, z, r0: 2, r1: 16 * size, t: 0, max: 0.45, col, vy });
+    M.emit('explode', { size, u, y, z });
   }
 }
-
-export { hex };

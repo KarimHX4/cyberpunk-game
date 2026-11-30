@@ -1,8 +1,8 @@
-// Les trois quartiers : graine de génération, palette, météo, altitude de vol et missions.
-// Types de mission :
-//  - hunt   : prendre en chasse un spinner en fuite et l'abattre avant qu'il ne s'échappe
-//  - escape : traverser la ville par une série de balises, police aux trousses
-//  - boss   : abattre un croiseur corporatiste et ses drones
+// Les trois quartiers : graine de génération, palette, météo et niveaux.
+// Types de niveau :
+//  - raid    : remonter l'avenue en détruisant les vagues de drones, chasseurs et tourelles
+//  - assault : même chose, puis une canonnière blindée à abattre en bout d'avenue
+//  - boss    : courte approche puis un vaisseau amiral à plusieurs phases
 export const DISTRICTS = [
   {
     id: 'kabuki',
@@ -10,17 +10,6 @@ export const DISTRICTS = [
     sub: 'Marché de nuit · pluie battante',
     stars: 0,
     seed: 20491,
-    grid: 10,
-    cell: 72,
-    hMin: 22,
-    hMax: 52,
-    cruise: 88,
-    gapMin: 8,
-    gapMax: 22,
-    towerChance: 0.16,
-    splitChance: 0.3,
-    catwalkChance: 0.3,
-    propDensity: 0.9,
     sky: ['#0d0620', '#2a0b3d'],
     fog: '#140a24',
     ground: '#08050f',
@@ -37,9 +26,9 @@ export const DISTRICTS = [
     music: 0,
     level: 0,
     missions: [
-      { type: 'hunt', name: 'Réplicant en cavale', brief: 'Un modèle Nexus a volé un spinner. Rattrape-le et abats-le avant qu’il ne quitte le quartier.' },
-      { type: 'escape', name: 'Données brûlantes', brief: 'Tu transportes un disque volé. Passe les 4 balises, toute la police de Kabuki est à tes trousses.', checkpoints: 4 },
-      { type: 'boss', name: 'Le croiseur Kraken', brief: 'Un croiseur corporatiste patrouille au-dessus du marché. Descends-le.' },
+      { medals: [25000, 15500, 8000], type: 'raid', name: 'Patrouille du marché', brief: 'Remonte l’avenue du marché de nuit et abats les drones de police. Enchaîne les destructions pour faire grimper le multiplicateur.' },
+      { medals: [12000, 7500, 3500], type: 'assault', name: 'Le convoi', brief: 'Un convoi corporatiste traverse Kabuki. Perce son escorte puis abats la canonnière qui le protège.' },
+      { medals: [14000, 8500, 4500], type: 'boss', name: 'Le croiseur Kraken', brief: 'Le croiseur Kraken bloque l’avenue. Esquive ses salves et fais-le tomber.', boss: 'KRAKEN' },
     ],
   },
   {
@@ -48,17 +37,6 @@ export const DISTRICTS = [
     sub: 'Brume orange · ruines corporatistes',
     stars: 4,
     seed: 7733,
-    grid: 10,
-    cell: 72,
-    hMin: 24,
-    hMax: 58,
-    cruise: 96,
-    gapMin: 8,
-    gapMax: 24,
-    towerChance: 0.2,
-    splitChance: 0.35,
-    catwalkChance: 0.25,
-    propDensity: 1.1,
     sky: ['#2a1004', '#5a2508'],
     fog: '#3a1806',
     ground: '#130903',
@@ -75,9 +53,9 @@ export const DISTRICTS = [
     music: 1,
     level: 1,
     missions: [
-      { type: 'hunt', name: 'Le contrebandier', brief: 'Un passeur file dans la brume avec une cargaison de mémoires. Il largue des mines derrière lui.' },
-      { type: 'escape', name: 'Sortie de la zone', brief: 'Cinq balises pour sortir des ruines. Les intercepteurs n’hésiteront pas à t’éperonner.', checkpoints: 5 },
-      { type: 'boss', name: 'Forteresse Halcyon', brief: 'La forteresse volante de la fondation Halcyon garde la zone. Fais-la tomber.' },
+      { medals: [22500, 14000, 7000], type: 'raid', name: 'Tempête de poussière', brief: 'Les tours en ruine grouillent de tourelles automatiques. Passe sous les passerelles et garde ta coque entière.' },
+      { medals: [21500, 13500, 7000], type: 'assault', name: 'Le contrebandier', brief: 'Le contrebandier fuit dans sa canonnière. Rattrape-le à travers les mines et les chasseurs.' },
+      { medals: [13000, 8000, 4000], type: 'boss', name: 'Forteresse Halcyon', brief: 'La forteresse volante de la fondation Halcyon garde la zone. Attention à ses lasers.', boss: 'HALCYON' },
     ],
   },
   {
@@ -86,17 +64,6 @@ export const DISTRICTS = [
     sub: 'Tours corpo · néons glacés',
     stars: 10,
     seed: 5150,
-    grid: 10,
-    cell: 74,
-    hMin: 30,
-    hMax: 64,
-    cruise: 104,
-    gapMin: 10,
-    gapMax: 26,
-    towerChance: 0.22,
-    splitChance: 0.4,
-    catwalkChance: 0.25,
-    propDensity: 1.2,
     sky: ['#020814', '#06203a'],
     fog: '#04101e',
     ground: '#02060c',
@@ -113,9 +80,9 @@ export const DISTRICTS = [
     music: 2,
     level: 2,
     missions: [
-      { type: 'hunt', name: 'L’agent double', brief: 'Un agent de la tour Orion fuit entre les flèches de verre. Il ne doit pas atteindre la couronne.' },
-      { type: 'escape', name: 'Course vers la couronne', brief: 'Six balises entre les tours. Drones et intercepteurs en masse.', checkpoints: 6 },
-      { type: 'boss', name: 'Léviathan', brief: 'Le vaisseau amiral de la sécurité corpo. Il lance ses propres escadrilles.' },
+      { medals: [29500, 18500, 9500], type: 'raid', name: 'Les flèches de verre', brief: 'Entre les flèches de la Spire, les escadrilles arrivent en masse. Utilise les missiles au bon moment.' },
+      { medals: [22000, 14000, 7000], type: 'assault', name: 'L’agent double', brief: 'Un agent fuit vers la couronne à bord d’une canonnière. Il ne doit pas l’atteindre.' },
+      { medals: [13000, 8000, 4000], type: 'boss', name: 'Léviathan', brief: 'Le vaisseau amiral de la sécurité corpo. Il lance ses propres escadrilles.', boss: 'LÉVIATHAN' },
     ],
   },
 ];

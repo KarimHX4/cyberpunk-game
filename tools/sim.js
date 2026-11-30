@@ -1,92 +1,115 @@
-// Outil de test : joue chaque mission en accéléré avec un pilote automatique
-// pour vérifier qu'elles sont faisables et régler les temps des médailles.
-// Depuis la console du jeu servi en local :
-//   window.__NO_BOOT__ = true; import('/tools/sim.js').then(m => m.simAll()).then(console.table)
+// Bot de test : joue chaque niveau sans affichage pour vérifier qu'il est faisable
+// et régler les scores des médailles. À lancer dans une page du projet :
+//   window.__NO_BOOT__ = true; import('/tools/sim.js').then((m) => m.simAll(3))
 import { DISTRICTS } from '../src/districts.js';
-import { City } from '../src/city.js';
-import { Ship } from '../src/ship.js';
-import { Combat } from '../src/combat.js';
-import { planMission } from '../src/main.js';
-import { angDiff, clamp } from '../src/util.js';
+import { Mission } from '../src/mission.js';
+import { PLAY_U, Z_MIN, Z_MAX } from '../src/corridor.js';
+import { ROLL_COST } from '../src/ship.js';
 
-export async function simAll(runs = 2) {
-  const out = [];
-  for (const D of DISTRICTS) {
-    const city = new City(D);
-    for (let mi = 0; mi < 3; mi++) {
-      for (let r = 0; r < runs; r++) out.push(simMission(city, D, mi));
-    }
+function choose(M, rnd, skill, dodge = 1) {
+  const S = M.ship, C = M.combat;
+  const cands = [];
+  for (let u = -PLAY_U; u <= PLAY_U + 0.1; u += 8) for (let z = Z_MIN; z <= Z_MAX + 0.1; z += 7) cands.push([u, z]);
+  let best = null, bc = Infinity;
+  const threats = [];
+  for (const b of C.ebullets) {
+    const rel = b.y - S.y, s = S.v - b.vy;
+    if (rel < -1 || s <= 0) continue;
+    const T = rel / s;
+    if (T < 1.4 && dodge > 0) threats.push({ T, u: b.u + b.vu * T, z: b.z + b.vz * T, ru: 5.5, rz: 4.2, w: 40 * dodge });
   }
-  return out;
+  for (const e of C.enemies) {
+    if (e.big || e.dead) continue;
+    const rel = e.y - S.y, s = S.v - e.vy;
+    if (rel < -2 || s <= 0) continue;
+    const T = rel / s;
+    if (T < 1.4) threats.push({ T, u: e.u + (e.vu || 0) * T * 0.5, z: e.z, ru: e.ru + 5, rz: e.rz + 3, w: 45 });
+  }
+  for (const o of M.obstacles) {
+    const rel = o.y0 - S.y;
+    if (rel < -o.y1 + o.y0 - 2 || rel > S.v * 1.6) continue;
+    threats.push({ box: o, T: Math.max(0, rel / S.v) });
+  }
+  for (const c of cands) {
+    const need = Math.hypot(c[0] - S.u, c[1] - S.z) / (110 * skill);
+    let cost = Math.hypot(c[0] - S.tu, c[1] - S.tz) * 0.03 + Math.abs(c[1]) * 0.01;
+    for (const t of threats) {
+      const k = need > t.T ? t.T / need : 1;
+      const pu = S.u + (c[0] - S.u) * k, pz = S.z + (c[1] - S.z) * k;
+      if (t.box) {
+        const o = t.box;
+        if (pu + 6 > o.u0 && pu - 6 < o.u1 && pz + 4.5 > o.z0 && pz - 4.5 < o.z1) cost += 120 / (1 + t.T);
+      } else {
+        const du = (pu - t.u) / t.ru, dz = (pz - t.z) / t.rz;
+        cost += (t.w * Math.exp(-(du * du + dz * dz))) / (0.6 + t.T);
+      }
+    }
+    for (const l of C.lasers) {
+      const T = Math.max(0, l.tele - l.t) + 0.3;
+      const lu = l.u + l.vu * T, lz = l.z + l.vz * T;
+      if (Math.abs(c[0] - lu) < 9 && Math.abs(c[1] - lz) < 8) cost += 60;
+    }
+    // Se placer dans l'axe des cibles pour les abattre
+    for (const e of C.enemies) {
+      if (e.dead || e.entering) continue;
+      const rel = e.y - S.y;
+      if (rel < 40 || rel > 420) continue;
+      if (Math.abs(c[0] - e.u) < e.ru + 6 + rel * 0.08 && Math.abs(c[1] - e.z) < e.rz + 5 + rel * 0.06) cost -= e.big ? 4 : 2.5;
+    }
+    for (const p of M.pickups) {
+      if (S.hull > 85 || p.y < S.y) continue;
+      if (Math.hypot(c[0] - p.u, c[1] - p.z) < 8) cost -= 6;
+    }
+    cost += rnd() * 0.6;
+    if (cost < bc) { bc = cost; best = c; }
+  }
+  return best;
 }
 
-export function simMission(city, D, mi) {
-  const P = planMission(city, D, mi);
-  const stats = { crashwall: 0, ram: 0, hurt: 0, dodge: 0 };
-  const g = { time: 0, particles: [], emit(t) { if (t in stats) stats[t]++; }, sparks() {}, shipCol: { trail: '#05d9e8', trailRGB: [5, 217, 232] } };
-  const ship = new Ship();
-  const combat = new Combat(g);
-  combat.reset(city, P.level);
-  ship.reset(P.start.x, P.start.y, city.cruise, P.heading);
-  let objective = null, cp = 0, beacon = null;
-  const L = P.level;
-  const fx = Math.cos(P.heading), fy = Math.sin(P.heading);
-  if (P.type === 'hunt') {
-    let tx = P.start.x + fx * 170, ty = P.start.y + fy * 170;
-    for (let rr = 170; rr < 340 && !city.freeAt(tx, ty, 12); rr += 15) { tx = P.start.x + fx * rr; ty = P.start.y + fy * rr; }
-    objective = combat.spawnTarget(tx, ty, P.heading, P.hp);
-    combat.wanted = { drones: 1 + L, interceptors: L >= 2 ? 1 : 0, every: 9 - L * 2 };
-    combat.spawnT = 6;
-  } else if (P.type === 'escape') {
-    combat.wanted = { drones: 1 + L, interceptors: L, every: 6 - L * 0.8 };
-    combat.spawnT = 2;
-    beacon = P.checkpoints[0];
-  } else {
-    objective = combat.spawnGunship(P.arena.x + 60, P.arena.y, P.hp, P.arena.x, P.arena.y);
-  }
+export function simMission(D, mi, seed = 1, skill = 1, dodge = 1) {
+  let s = seed * 7919 + 1;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const stats = { hurt: {}, rolls: 0 };
+  const M = new Mission(D, mi, (t, d) => {
+    if (t === 'hurt') stats.hurt[d.kind] = (stats.hurt[d.kind] || 0) + 1;
+    if (t === 'roll') stats.rolls++;
+  });
+  M.active = true;
   const dt = 1 / 60;
-  let t = 0, result = 'timeout';
-  const probe = (a, d) => city.freeAt(ship.x + Math.cos(a) * d, ship.y + Math.sin(a) * d, 9);
-  while (t < 240) {
-    g.time = t;
-    let tx, ty;
-    if (beacon) { tx = beacon.x; ty = beacon.y; }
-    else { tx = objective.x + Math.cos(objective.a) * objective.v * 0.4; ty = objective.y + Math.sin(objective.a) * objective.v * 0.4; }
-    const dist = Math.hypot(tx - ship.x, ty - ship.y);
-    let want = Math.atan2(ty - ship.y, tx - ship.x);
-    // Contre le croiseur : passes de tir, on dégage quand on est trop près puis volte-face
-    if (P.type === 'boss') {
-      if (dist < 85) want += 1.4;
-    }
-    const behind = Math.abs(angDiff(ship.a, Math.atan2(objective ? objective.y - ship.y : 0, objective ? objective.x - ship.x : 1)));
-    if (!probe(ship.a, 25) || !probe(ship.a, 50)) {
-      let best = null;
-      for (const o of [0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 2, -2]) {
-        const a = ship.a + o;
-        if (probe(a, 25) && probe(a, 50) && (best === null || Math.abs(angDiff(a, want)) < Math.abs(angDiff(best, want)))) best = a;
-      }
-      if (best !== null) want = best;
-    }
-    const d = angDiff(ship.ta, want);
-    const inp = {
-      steer: clamp(d, -0.12, 0.12),
-      boost: (ship.energy > 55 && dist > 140 && Math.abs(angDiff(ship.a, want)) < 0.5 && probe(ship.a, 80)) || (ship.energy >= 30 && combat.bullets.some((b) => b.enemy && Math.hypot(b.x - ship.x, b.y - ship.y) < 22)),
-      flip: P.type === 'boss' && dist > 150 && behind > 2.4 && ship.energy > 40,
-      missile: ship.special >= 100,
-    };
-    ship.update(dt, inp, city, g);
-    combat.update(dt, ship, inp);
+  let goal = [0, 0], planT = 0, t = 0;
+  while (t < 260) {
     t += dt;
-    if (ship.dead) { result = 'dead'; break; }
-    if (P.type === 'hunt' && objective.dead) { result = 'ok'; break; }
-    if (P.type === 'hunt' && objective.escapeT > 7) { result = 'escaped'; break; }
-    if (P.type === 'boss' && objective.dead) { result = 'ok'; break; }
-    if (beacon && Math.hypot(ship.x - beacon.x, ship.y - beacon.y) < 26) {
-      cp++;
-      ship.energy = 100;
-      if (cp >= P.checkpoints.length) { result = 'ok'; break; }
-      beacon = P.checkpoints[cp];
+    const S = M.ship;
+    planT -= dt;
+    if (planT <= 0) {
+      planT = 0.12 / skill;
+      goal = choose(M, rnd, skill, dodge) || goal;
     }
+    let roll = false;
+    if (S.energy >= ROLL_COST && !S.rolling) {
+      for (const b of M.combat.ebullets) {
+        const rel = b.y - S.y, sp = S.v - b.vy;
+        if (rel > 0 && sp > 0 && rel / sp < 0.12 && Math.abs(b.u + b.vu * rel / sp - S.u) < 5 && Math.abs(b.z + b.vz * rel / sp - S.z) < 4) roll = rnd() < 0.7 * skill * dodge;
+      }
+    }
+    const ahead = M.combat.enemies.filter((e) => !e.dead && !e.entering && e.y > S.y + 30 && e.y < S.y + 500).length;
+    const missile = S.special >= 100 && (ahead >= 4 || (M.boss && !M.boss.dead && !M.boss.entering));
+    const step = 140 * dt * skill;
+    const mu = Math.max(-step, Math.min(step, goal[0] - S.tu)), mz = Math.max(-step, Math.min(step, goal[1] - S.tz));
+    M.update(dt, { mu, mz, roll, missile });
+    if (S.dead || M.done) break;
   }
-  return { stats, bossHp: objective ? Math.round(objective.hp) : null, id: `${D.id}-${mi}`, type: P.type, result, t: +t.toFixed(1), shield: Math.round(ship.shield), kills: combat.kills, gold: P.medals[0], silver: P.medals[1], bronze: P.medals[2] };
+  return {
+    lvl: `${D.id}-${mi}`, done: M.done, dead: M.ship.dead, t: +t.toFixed(1), score: M.score, hull: Math.round(M.ship.hull),
+    base: M.plan.base, medals: M.plan.medals, kills: M.combat.kills, chain: M.maxChain, grazes: M.grazes, hurt: stats.hurt,
+    bossHp: M.boss ? Math.round(M.boss.hp) : null,
+  };
+}
+
+export function simAll(runs = 3, skill = 1, dodge = 1) {
+  const out = [];
+  DISTRICTS.forEach((D) => D.missions.forEach((_, mi) => {
+    for (let r = 0; r < runs; r++) out.push(simMission(D, mi, r + 1, skill, dodge));
+  }));
+  return out;
 }

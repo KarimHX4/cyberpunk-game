@@ -2,21 +2,24 @@
 import { DISTRICTS } from './districts.js';
 import { SHIPS, shipModel } from './models.js';
 import { drawStack } from './stack.js';
-import { fmtTime } from './util.js';
+import { SPEED } from './ship.js';
 import { totalStars } from './save.js';
 
 const $ = (id) => document.getElementById(id);
 const SCREENS = ['title', 'map', 'brief', 'results', 'pause', 'hangar', 'settings'];
-const TYPE_LABEL = { hunt: 'TRAQUE', escape: 'FUITE', boss: 'BOSS' };
-const TYPE_ICON = { hunt: '◎', escape: '➤', boss: '☠' };
+const TYPE_LABEL = { raid: 'RAID', assault: 'ASSAUT', boss: 'BOSS' };
+const TYPE_ICON = { raid: '◈', assault: '✦', boss: '☠' };
+const fmtScore = (n) => Math.round(n).toLocaleString('fr-FR');
 
 export class UI {
   constructor(game) {
     this.g = game;
     this.current = 'title';
-    this.hudTime = $('hud-time');
-    this.compass = $('compass');
-    this.compassD = $('compass-d');
+    this.hudScore = $('hud-score');
+    this.lastScore = -1;
+    this.segHull = this.makeSegs($('seg-hull'), 10);
+    this.segBoost = this.makeSegs($('seg-boost'), 10);
+    this.bossSegs = this.makeSegs($('boss-bar'), 20);
     this.callouts = $('callouts');
     this.hint = $('hint');
     this.big = $('bigmsg');
@@ -41,6 +44,12 @@ export class UI {
     on('btn-restart', () => this.g.startMission());
     on('btn-quit', () => this.g.toMenu('map'));
     $('btn-pause').addEventListener('click', () => this.g.pause());
+    $('btn-missile').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.g.input.events.missile = true;
+      this.g.onGesture('missile');
+    });
 
     const S = this.g.save.settings;
     const bindTog = (id, key, fn) => {
@@ -57,7 +66,7 @@ export class UI {
       el.value = S[key];
       el.addEventListener('input', () => { S[key] = parseFloat(el.value); fn && fn(S[key]); this.g.persist(); });
     };
-    bindRange('set-sens', 'sens', (v) => (this.g.input.sens = 0.012 * v));
+    bindRange('set-sens', 'sens', (v) => (this.g.input.sens = 0.3 * v));
     bindRange('set-rain', 'rain', (v) => (this.g.renderer.quality.rain = v));
   }
 
@@ -103,7 +112,7 @@ export class UI {
           const b = document.createElement('button');
           b.className = 'contract';
           b.innerHTML = `<span class="num">${TYPE_ICON[M.type]}</span><span class="cname">${M.name}<small>${TYPE_LABEL[M.type]}</small></span>
-            <span class="cbest">${save.best[id] ? fmtTime(save.best[id]) : ''}</span>
+            <span class="cbest">${save.best[id] ? fmtScore(save.best[id]) : ''}</span>
             <span class="stars">${[1, 2, 3].map((k) => `<i class="star ${m >= k ? 'on' : ''}"></i>`).join('')}</span>`;
           b.addEventListener('click', () => {
             this.g.audio.init();
@@ -124,44 +133,83 @@ export class UI {
     $('brief-num').textContent = TYPE_LABEL[P.type];
     $('brief-name').textContent = P.name;
     $('brief-client').textContent = P.brief;
-    $('brief-best').textContent = save.best[id] ? fmtTime(save.best[id]) : '—';
-    const best = save.best[id] || Infinity;
+    $('brief-best').textContent = save.best[id] ? fmtScore(save.best[id]) : '—';
+    const best = save.best[id] || 0;
     $('brief-medals').innerHTML = P.medals
-      .map((t, i) => `<div class="${best <= t ? 'got' : ''}"><i class="medal m${3 - i}"></i>${fmtTime(t)}</div>`)
+      .map((t, i) => `<div class="${best >= t ? 'got' : ''}"><i class="medal m${3 - i}"></i>${fmtScore(t)}</div>`)
       .join('');
     $('brief-controls').classList.toggle('hidden', !!save.tutorial && P.mi + P.D.level > 0);
     this.show('brief');
   }
 
+  makeSegs(el, n) {
+    el.innerHTML = '';
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const s = document.createElement('i');
+      el.appendChild(s);
+      out.push(s);
+    }
+    return out;
+  }
+
+  setSegs(segs, frac) {
+    const n = Math.ceil(frac * segs.length - 1e-6);
+    for (let i = 0; i < segs.length; i++) {
+      const off = i >= n;
+      if (segs[i]._off !== off) {
+        segs[i]._off = off;
+        segs[i].classList.toggle('off', off);
+      }
+    }
+  }
+
   setMission(P) {
-    $('hud-obj').textContent = P.type === 'hunt' ? 'ABATS LE FUYARD' : P.type === 'escape' ? `BALISE 1/${P.checkpoints.length}` : 'DÉTRUIS LE CROISEUR';
-    $('hud-hp').classList.toggle('hidden', P.type === 'escape');
-    $('hud-warn').classList.add('hidden');
+    $('hud-obj').textContent = P.name.toUpperCase();
+    $('hud-boss').classList.add('hidden');
+    $('hud-prog').classList.remove('hidden');
     this.goalM = -1;
+    this.lastScore = -1;
     this.setGoal(P.medals, 0);
+  }
+
+  showBoss(name) {
+    $('boss-name').textContent = name;
+    $('boss-sub').textContent = 'APPROCHE';
+    $('hud-boss').classList.remove('hidden');
+    $('hud-prog').classList.add('hidden');
   }
 
   showResults(r) {
     const md = $('res-medal');
+    const brk = $('res-break');
     if (r.failed) {
-      $('res-title').textContent = r.reason === 'escape' ? 'LA CIBLE S’EST ÉCHAPPÉE' : 'SPINNER ABATTU';
+      $('res-title').textContent = 'SPINNER ABATTU';
       md.className = 'big-medal m0';
       md.textContent = 'ÉCHEC';
-      $('res-time').textContent = fmtTime(r.time);
+      $('res-time').textContent = fmtScore(r.score);
       $('res-record').classList.add('hidden');
-      $('res-sub').textContent = `Ennemis abattus : ${r.kills}`;
+      brk.innerHTML = '';
+      $('res-sub').textContent = `Parcours : ${Math.round(r.progress * 100)} % · Ennemis abattus : ${r.kills}`;
       $('res-unlocks').innerHTML = '';
       $('btn-next').textContent = 'RÉESSAYER';
     } else {
-      $('res-title').textContent = 'MISSION ACCOMPLIE';
+      $('res-title').textContent = 'NIVEAU TERMINÉ';
       md.className = 'big-medal m' + r.medal;
-      md.textContent = r.medal === 3 ? 'OR' : r.medal === 2 ? 'AG' : r.medal === 1 ? 'BZ' : 'LENT';
-      $('res-time').textContent = fmtTime(r.time);
+      md.textContent = r.medal === 3 ? 'OR' : r.medal === 2 ? 'AG' : r.medal === 1 ? 'BZ' : '—';
+      $('res-time').textContent = fmtScore(r.score);
       $('res-record').classList.toggle('hidden', !r.record);
+      const row = (a, b) => `<div class="row2"><span>${a}</span><b>${b}</b></div>`;
+      brk.innerHTML =
+        row('Ennemis abattus', r.kills) +
+        row('Meilleure chaîne', r.maxChain) +
+        row('Frôlements', r.grazes) +
+        row(`Coque restante (${r.hull} %)`, `+${fmtScore(r.bonus.hull)}`) +
+        (r.bonus.perfect ? row('Aucun dégât !', `+${fmtScore(r.bonus.perfect)}`) : '');
       const [g, s, b] = r.P.medals;
       const next = r.medal === 0 ? b : r.medal === 1 ? s : r.medal === 2 ? g : null;
-      let sub = `Record : ${fmtTime(r.best)} · Ennemis abattus : ${r.kills}`;
-      if (next) sub += ` · Médaille suivante : ${fmtTime(next)}`;
+      let sub = `Meilleur score : ${fmtScore(r.best)}`;
+      if (next) sub += ` · Médaille suivante : ${fmtScore(next)}`;
       $('res-sub').textContent = sub;
       $('res-unlocks').innerHTML = r.unlocks.map((u) => `<div>${u}</div>`).join('');
       $('btn-next').textContent = r.hasNext ? 'SUIVANT' : 'MISSIONS';
@@ -213,60 +261,42 @@ export class UI {
 
   // ------------------------------------------------------------- HUD
   updateHud(g) {
-    const t = fmtTime(g.runTime);
-    if (t !== this.lastTime) {
-      this.hudTime.textContent = t;
-      this.lastTime = t;
+    const M = g.mission, sh = M.ship, P = g.plan;
+    const sc = Math.round(M.score);
+    if (sc !== this.lastScore) {
+      this.lastScore = sc;
+      this.hudScore.textContent = fmtScore(sc);
+      this.setGoal(P.medals, sc);
     }
-    const sh = g.ship, P = g.plan;
-    this.hudTime.classList.toggle('over', g.runTime > P.medals[2]);
-    $('bar-shield').style.width = `${Math.round(sh.shield)}%`;
-    $('bar-shield').classList.toggle('low', sh.shield < 30);
-    $('bar-boost').style.width = `${Math.round(sh.energy)}%`;
-    const sp = $('special');
-    sp.style.setProperty('--p', `${Math.round(sh.special)}%`);
-    sp.classList.toggle('ready', sh.special >= 100);
-    // Objectif
-    let target = null;
-    if (P.type === 'escape') {
-      target = g.beacon;
-      $('hud-obj').textContent = `BALISE ${Math.min(g.cp + 1, P.checkpoints.length)}/${P.checkpoints.length}`;
-    } else if (g.objective) {
-      target = g.objective.dead ? null : g.objective;
-      $('hud-hp-fill').style.width = `${Math.max(0, (g.objective.hp / g.objective.maxhp) * 100)}%`;
-      const warn = P.type === 'hunt' && g.objective.escapeT > 0.5;
-      $('hud-warn').classList.toggle('hidden', !warn);
-      if (warn) $('hud-warn').textContent = `IL S’ÉCHAPPE ! ${Math.max(0, 7 - g.objective.escapeT).toFixed(1)} s`;
-    }
-    if (!target) {
-      this.compass.classList.add('hidden');
-      return;
-    }
-    this.compass.classList.remove('hidden');
-    const p = g.renderer.toCSS(target.x, target.y, target.z || g.city.cruise);
-    const W = window.innerWidth, H = window.innerHeight;
-    const m = 34;
-    const onScreen = p.x > m && p.x < W - m && p.y > 110 && p.y < H - 110;
-    const d = Math.hypot(target.x - sh.x, target.y - sh.y) * 0.5;
-    this.compassD.textContent = `${Math.round(d)} m`;
-    this.compass.classList.toggle('on-screen', onScreen);
-    if (onScreen) {
-      this.compass.style.transform = `translate(${p.x}px, ${p.y - 18}px)`;
-    } else {
-      const cx = W / 2, cy = H * 0.6;
-      const dx = p.x - cx, dy = p.y - cy;
-      const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-3), dy < 0 ? (cy - 120) / Math.abs(dy || 1e-3) : (H - cy - 120) / Math.abs(dy || 1e-3));
-      this.compass.style.transform = `translate(${cx + dx * k}px, ${cy + dy * k}px)`;
-      this.compass.querySelector('.tip').style.transform = `rotate(${Math.atan2(dy, dx) + Math.PI / 2}rad)`;
+    const mult = $('hud-mult');
+    const mt = `×${M.mult}`;
+    if (mult.textContent !== mt) mult.textContent = mt;
+    mult.classList.toggle('hot', M.mult > 1 && M.chainT < 0.8);
+    this.setSegs(this.segHull, sh.hull / 100);
+    $('seg-hull').classList.toggle('low', sh.hull <= 30);
+    this.setSegs(this.segBoost, sh.energy / 100);
+    const spd = String(Math.round((sh.v / SPEED) * 640));
+    if ($('st-spd').textContent !== spd) $('st-spd').textContent = spd;
+    const alt = String(Math.round((sh.z + 240) * 2));
+    if ($('st-alt').textContent !== alt) $('st-alt').textContent = alt;
+    const btn = $('btn-missile');
+    btn.style.setProperty('--p', `${Math.round(sh.special)}%`);
+    btn.classList.toggle('ready', sh.special >= 100);
+    $('hud-prog-fill').style.width = `${Math.round(M.progress() * 100)}%`;
+    const B = M.boss;
+    if (B) {
+      this.setSegs(this.bossSegs, Math.max(0, B.hp / B.maxhp));
+      const sub = B.dead ? 'DÉTRUIT' : B.entering ? 'APPROCHE' : B.type === 'boss' ? `PHASE ${B.phase + 1}/3 · DÉGÂTS ${Math.round(B.maxhp - B.hp)}` : `DÉGÂTS ${Math.round(B.maxhp - B.hp)}`;
+      if ($('boss-sub').textContent !== sub) $('boss-sub').textContent = sub;
     }
   }
 
-  setGoal(medals, t) {
-    const m = t <= medals[0] ? 3 : t <= medals[1] ? 2 : t <= medals[2] ? 1 : 0;
+  setGoal(medals, score) {
+    const m = score >= medals[0] ? 3 : score >= medals[1] ? 2 : score >= medals[2] ? 1 : 0;
     if (m !== this.goalM) {
       this.goalM = m;
-      $('hud-medal').className = 'medal m' + m;
-      $('hud-goal-t').textContent = m ? fmtTime(medals[3 - m]) : 'hors délai';
+      $('hud-medal').className = 'medal m' + Math.min(3, m + 1);
+      $('hud-goal-t').textContent = m >= 3 ? 'OR !' : fmtScore(medals[2 - m]);
     }
   }
 

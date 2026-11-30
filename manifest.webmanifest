@@ -1,7 +1,7 @@
 {
   "name": "NEON PURSUIT",
   "short_name": "Neon Pursuit",
-  "description": "Poursuites en spinner entre les tours d'une mégapole cyberpunk.",
+  "description": "Shoot them up en spinner dans les avenues d'une mégapole cyberpunk.",
   "start_url": "./",
   "display": "fullscreen",
   "orientation": "portrait",

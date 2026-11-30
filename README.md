@@ -1,27 +1,28 @@
 # NEON PURSUIT
 
-Course-poursuite en spinner entre les tours d'une mégapole cyberpunk sous la pluie, inspirée de *Blade Runner* et *Cyberpunk 2077*. Le rendu est en **sprite stacking** pixel art, avec une vue plongeante en perspective. Le jeu est pensé pour le mobile, avec des missions de 15 secondes à 2 minutes.
+Shoot them up de couloir en spinner, dans les avenues d'une mégapole cyberpunk sous la pluie, inspiré de *Blade Runner* et *Cyberpunk 2077*. Le rendu est en **sprite stacking** pixel art, en vue de poursuite derrière le vaisseau, horizon en haut de l'écran. Le jeu est pensé pour le mobile, avec des niveaux d'environ une minute.
 
 ## Le jeu
 
-Tu pilotes un spinner, une voiture volante, à l'altitude des toits. Les tours qui percent le ciel sont tes obstacles et la police te prend en chasse.
+Ton spinner remonte tout seul une avenue encaissée entre les tours. Tu le déplaces à gauche, à droite, en haut et en bas pour aligner les ennemis, éviter leurs tirs et passer les obstacles.
 
-- **Traque** : un fuyard file entre les tours en larguant des mines. Colle-le et abats-le avant qu'il ne te sème.
-- **Fuite** : passe une série de balises pendant que les drones et les intercepteurs de police te harcèlent.
-- **Boss** : descends un croiseur corporatiste avec ses tourelles, ses salves circulaires et ses escadrilles.
+- **Raid** : vagues de drones en formation, chasseurs qui arrivent dans ton dos, tourelles accrochées aux façades, champs de mines.
+- **Assaut** : la même avenue, puis une canonnière blindée à abattre.
+- **Boss** : un vaisseau amiral en trois phases (éventails de tirs, anneaux, lasers balayants, spirales, escadrilles).
 
-Il y a **3 quartiers** (Kabuki, Zone Ambre, Spire) de 3 missions chacun, avec des médailles bronze, argent et or au chrono. Les étoiles débloquent les quartiers suivants et **7 spinners** dans le hangar.
+Des passerelles, des panneaux suspendus et des conduites barrent l'avenue : il faut passer dessus, dessous ou à côté. Des bonus verts réparent la coque.
+
+Le **score** monte avec les destructions. Enchaîner les destructions fait grimper un multiplicateur (jusqu'à ×6) qui se brise si tu es touché. Frôler les tirs ennemis rapporte des points et recharge le boost. Chaque niveau a ses médailles bronze, argent et or au score. Il y a **3 quartiers** (Kabuki, Zone Ambre, Spire) de 3 niveaux chacun. Les étoiles débloquent les quartiers suivants et **7 spinners** dans le hangar.
 
 ## Contrôles (un pouce)
 
 | Geste | Action |
 | --- | --- |
-| Glisser ← → | Piloter (le vaisseau avance tout seul) |
-| Toucher bref | Boost, avec invincibilité pendant le boost (esquive les tirs) |
-| Glisser ↓ | Volte-face |
-| Glisser ↑ | Salve de 6 missiles à tête chercheuse (quand la jauge est pleine) |
+| Glisser n'importe où | Le vaisseau suit le doigt (gauche, droite, haut, bas) |
+| Toucher bref | Tonneau : invulnérable un instant, renvoie les tirs, coûte du boost |
+| Bouton MSL ou deux doigts | Salve de 8 missiles à tête chercheuse (quand la jauge est pleine) |
 
-Le tir est automatique sur ce qui se trouve devant toi. **Frôler les tours** recharge le boost et les missiles, mais les percuter coûte du bouclier. Au clavier : flèches ou ZQSD/WASD, espace pour le boost.
+Le tir est automatique, avec une visée assistée sur la cible encadrée. Au clavier : flèches, ZQSD ou WASD pour bouger, espace pour le tonneau, E ou M pour les missiles.
 
 ## Lancer le jeu
 
@@ -36,17 +37,19 @@ Pour y jouer sur téléphone, active **GitHub Pages** (Settings → Pages → br
 
 ## Technique
 
-- **Sprite stacking** (`src/stack.js`, `src/models.js`) : chaque véhicule et chaque objet est une pile de tranches 2D générée depuis une fonction voxel. C'est le cas des spinners, des drones, des intercepteurs, du croiseur et de ses tourelles, des mines, des voitures, des accessoires de toit et du koï holographique.
-- **Vue plongeante** (`src/render.js`) : une projection en perspective fait grandir les tours vers la caméra et enfoncer la rue loin en dessous. Elle est combinée à une légère inclinaison qui donne leur relief aux piles. Les façades sont des textures pré-calculées, dessinées en bandes affines pour suivre la perspective. Les vaisseaux s'inclinent en virage en décalant leurs tranches.
-- **Ville procédurale** (`src/city.js`) : générée à partir d'une graine, donc identique pour tout le monde. On y trouve des tours obstacles, des immeubles bas en décor, de la circulation aérienne, des hologrammes et des enseignes.
-- **Combat** (`src/combat.js`, `src/ship.js`) : l'IA contourne les tours, les drones attaquent en essaim, les intercepteurs éperonnent, le fuyard esquive et largue des mines, et le boss a trois phases.
-- **Son** (`src/audio.js`) : tout est synthétisé avec Web Audio : nappe façon années 80, réacteur qui suit la vitesse, tirs, explosions et arpèges qui s'intensifient au contact de l'ennemi.
+- **Vue de poursuite** (`src/render.js`) : caméra derrière et au-dessus du vaisseau, projection en perspective avec horizon. Les tours sont des boîtes dont les façades texturées sont dessinées en bandes verticales pour suivre la perspective, avec un brouillard qui augmente avec la distance. Le décor lointain (silhouettes, lumières de la ville) défile avec le cap.
+- **Sprite stacking en 3D** (`src/stack.js`, `src/models.js`) : chaque vaisseau est une pile de tranches 2D générée depuis une fonction voxel. Chaque tranche est projetée comme un plan incliné dans la scène, ce qui permet le cap, le tangage et le roulis (tonneau) vus de dos.
+- **Avenue procédurale** (`src/corridor.js`) : générée par tronçons à partir d'une graine, avec des virages, des tours de hauteurs variées, des rues transversales, de la circulation aérienne et des câbles néon. Tout est calculé en coordonnées « couloir » : la courbure n'existe qu'au rendu.
+- **Niveaux** (`src/stage.js`, `src/mission.js`) : le script de chaque niveau (vagues, obstacles, réparations, boss) est tiré d'une graine fixe, donc toujours le même. `Mission` fait tourner un niveau sans affichage : le jeu et le bot de test l'utilisent tel quel.
+- **Combat** (`src/combat.js`) : tirs visés, éventails, anneaux, spirales, lasers balayants, missiles à tête chercheuse, frôlements et tirs renvoyés par le tonneau.
+- **Son** (`src/audio.js`) : tout est synthétisé avec Web Audio : nappe façon années 80, réacteur, tirs, explosions et arpèges qui s'intensifient pendant le combat.
 
 ## Outil de test
 
-`tools/sim.js` joue les 9 missions en accéléré avec un pilote automatique. Il sert à vérifier qu'elles sont faisables et à régler les temps des médailles :
+`tools/sim.js` joue les 9 niveaux en accéléré avec un pilote automatique. Il sert à vérifier qu'ils sont faisables et à régler les scores des médailles (rangés dans `src/districts.js`) :
 
 ```js
 window.__NO_BOOT__ = true;
-import('/tools/sim.js').then((m) => m.simAll()).then(console.table)
+// simAll(parties par niveau, réactivité 0-1, esquive des tirs 0-1)
+import('/tools/sim.js').then((m) => m.simAll(3, 0.45, 1)).then(console.table)
 ```
