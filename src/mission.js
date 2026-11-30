@@ -3,21 +3,33 @@
 import { Corridor, HW } from './corridor.js';
 import { Ship, HIT_U, HIT_Z } from './ship.js';
 import { Combat } from './combat.js';
-import { buildStage, SPAWN, START_Y } from './stage.js';
+import { buildStage, survivalPlan, Survival, SPAWN, START_Y } from './stage.js';
+import { upgradeStats } from './upgrades.js';
 
 const SPECIAL_GAIN = { drone: 6, fighter: 12, turret: 9, mine: 2, gunship: 0, boss: 0 };
+// NéoBits lâchés par les ennemis abattus
+const COIN_DROP = { drone: 1, fighter: 3, turret: 2, mine: 0, gunship: 30, boss: 80 };
+export const METERS_PER_UNIT = 1.93; // 92 unités/s ≈ 640 km/h
 
 export class Mission {
   constructor(D, mi, emit = null, opts = {}) {
     this.D = D;
     this.mi = mi;
     this.L = D.level;
-    this.plan = buildStage(D, mi);
+    this.survival = mi === 'survival';
+    this.stats = opts.stats || upgradeStats(null);
+    this.plan = this.survival ? survivalPlan(D) : buildStage(D, mi);
     this.attract = !!opts.attract;
     if (opts.attract) this.plan.events = [];
-    this.cor = new Corridor(D, D.seed * 3 + mi * 101);
+    const seed = this.survival ? (opts.seed || (Date.now() & 0xffff)) : D.seed * 3 + mi * 101;
+    this.cor = new Corridor(D, seed);
+    if (this.survival) {
+      this.gen = new Survival(D, seed);
+      this.L = 0;
+      this.heat = 1;
+    }
     this.ship = new Ship();
-    this.ship.reset(START_Y);
+    this.ship.reset(START_Y, this.stats);
     this.combat = new Combat(this);
     this.combat.reset(this.L);
     this.emitFn = emit;
@@ -32,6 +44,8 @@ export class Mission {
     this.evI = 0;
     this.obstacles = [];
     this.pickups = [];
+    this.coins = [];
+    this.coinsRun = 0;
     this.particles = [];
     this.boss = null;
     this.done = false;
@@ -50,8 +64,10 @@ export class Mission {
     S.update(dt, inp, this);
     if (this.active) {
       const ev = this.plan.events;
+      if (this.survival) this.updateSurvival(dt);
       while (this.evI < ev.length && ev[this.evI].y - SPAWN <= S.y) this.spawn(ev[this.evI++]);
     }
+    this.updateCoins(dt);
     this.combat.update(dt, inp);
     if (this.active) this.collide();
     this.cor.update(S.y - 140, S.y + 1150, dt, S.y - 46);
@@ -65,12 +81,81 @@ export class Mission {
       }
     }
     const B = this.boss;
-    if (B && !B.dead && !B.entering) S.special = Math.min(100, S.special + 2.4 * dt);
-    if (!this.done && !S.dead && this.active) {
+    if (B && !B.dead && !B.entering) S.special = Math.min(100, S.special + 2.4 * dt * this.stats.specialMul);
+    if (!this.done && !S.dead && this.active && !this.survival) {
       if (this.plan.type === 'raid') {
         if (S.y > this.plan.length + 120 && !this.combat.enemies.some((e) => e.type !== 'mine' && e.type !== 'turret' && e.y > S.y - 5 && e.y < S.y + 450)) this.finish();
       } else if (B && B.dead) this.finish();
     }
+  }
+
+  /** Mode Poursuite : vagues générées à la volée, niveau de recherche qui monte. */
+  updateSurvival(dt) {
+    const S = this.ship;
+    if (!S.dead) {
+      this.runT = (this.runT || 0) + dt;
+      const m0 = Math.floor(this.meters());
+      this.score += Math.max(0, m0 - (this.lastM || 0));
+      this.lastM = m0;
+    }
+    const heat = this.gen.heat(this.runT || 0);
+    if (heat !== this.heat) {
+      this.heat = heat;
+      this.L = this.combat.L = Math.min(8, heat - 1);
+      this.emit('heat', { heat });
+    }
+    S.speedMul = 1 + 0.04 * Math.min(8, this.heat - 1);
+    const B = this.boss;
+    const before = this.plan.events.length;
+    this.gen.generate(S.y + SPAWN + 400, this.runT || 0, B && !B.dead, this.plan.events);
+    if (this.plan.events.length !== before) this.plan.events.sort((a, b) => a.y - b.y);
+    // On oublie les évènements déjà passés pour garder la liste courte
+    if (this.evI > 200) {
+      this.plan.events.splice(0, this.evI);
+      this.evI = 0;
+    }
+  }
+
+  meters() {
+    return Math.max(0, this.ship.y) * METERS_PER_UNIT;
+  }
+
+  // ------------------------------------------------------------- NéoBits
+  addCoin(u, y, z, value = 1, burst = 0) {
+    const a = Math.random() * Math.PI * 2;
+    this.coins.push({ u, y, z, value, vu: Math.cos(a) * burst, vz: Math.sin(a) * burst, vy: 0, ph: Math.random() * 6, mag: false });
+  }
+
+  updateCoins(dt) {
+    const S = this.ship, R = this.stats.magnet;
+    for (const c of this.coins) {
+      c.ph += dt * 5;
+      const du = S.u - c.u, dy = S.y - c.y, dz = S.z - c.z;
+      const d = Math.hypot(du, dy * 0.6, dz);
+      if (!S.dead && !c.mag && d < R) c.mag = true;
+      if (c.mag) {
+        // Aspiré vers le vaisseau
+        const sp = 260;
+        const k = Math.min(1, dt * 12);
+        const n = Math.hypot(du, dy, dz) || 1;
+        c.vu += ((du / n) * sp - c.vu) * k;
+        c.vz += ((dz / n) * sp - c.vz) * k;
+        c.vy += (S.v + (dy / n) * sp - c.vy) * k;
+        if (n < 4) {
+          c.taken = true;
+          this.coinsRun += c.value;
+          this.emit('coin', { c });
+        }
+      } else {
+        const damp = Math.pow(0.05, dt);
+        c.vu *= damp;
+        c.vz *= damp;
+      }
+      c.u += c.vu * dt;
+      c.y += c.vy * dt;
+      c.z += c.vz * dt;
+    }
+    this.coins = this.coins.filter((c) => !c.taken && c.y > S.y - 30);
   }
 
   progress() {
@@ -145,12 +230,20 @@ export class Mission {
       case 'pickup':
         this.pickups.push({ u: ev.u, y: ev.y, z: ev.z });
         break;
+      case 'coins':
+        for (let i = 0; i < ev.n; i++) {
+          let u = ev.u, z = ev.z;
+          if (ev.shape === 'wave') u += Math.sin(i * 0.7) * 18;
+          else if (ev.shape === 'spiral') { u += Math.cos(i * 0.8) * 9; z += Math.sin(i * 0.8) * 7; }
+          this.addCoin(u, ev.y + i * 16, z, 1);
+        }
+        break;
       case 'gunship':
         this.boss = C.gunship();
         this.emit('bossIn', { e: this.boss });
         break;
       case 'boss':
-        this.boss = C.boss(ev.variant);
+        this.boss = C.boss(ev.variant === undefined ? this.D.level : ev.variant);
         this.emit('bossIn', { e: this.boss });
         break;
     }
@@ -229,7 +322,15 @@ export class Mission {
     this.mult = m;
     const pts = e.pts * this.mult;
     this.score += pts;
-    S.special = Math.min(100, S.special + (SPECIAL_GAIN[e.type] || 0));
+    S.special = Math.min(100, S.special + (SPECIAL_GAIN[e.type] || 0) * this.stats.specialMul);
+    const drop = COIN_DROP[e.type] || 0;
+    if (drop) {
+      const big = drop >= 10;
+      for (let i = 0; i < (big ? 10 : drop); i++) this.addCoin(e.u, e.y, e.z, big ? Math.round(drop / 10) : 1, big ? 40 : 14);
+    }
+    if (this.survival && e.big) {
+      this.pickups.push({ u: e.u, y: e.y + 60, z: Math.max(-15, Math.min(20, e.z)) });
+    }
     this.emit('kill', { e, pts });
   }
 

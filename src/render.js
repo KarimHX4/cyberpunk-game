@@ -184,6 +184,8 @@ export class Renderer {
     this.drawParticles(g);
     this.drawRings(g);
     if (g.showShip && g.ship && !g.ship.dead) this.drawEngine(g.ship, g);
+    if (g.coins && g.coins.length) this.drawCoins(g.coins);
+    if (g.showShip && g.ship && !g.ship.dead && g.ship.shield) this.drawShield(g.ship);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
     if (g.lock) this.drawLock(g.lock);
@@ -1320,6 +1322,76 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
     return true;
+  }
+
+  /** NéoBit : jeton hexagonal qui tourne sur lui-même, halo cyan. */
+  coinSprite() {
+    if (this._coin) return this._coin;
+    const c = makeCanvas(32, 32), x = c.getContext('2d');
+    const hexPath = (r) => {
+      x.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI / 6 + (i * Math.PI) / 3;
+        x[i ? 'lineTo' : 'moveTo'](16 + Math.cos(a) * r, 16 + Math.sin(a) * r);
+      }
+      x.closePath();
+    };
+    const g = x.createLinearGradient(0, 0, 32, 32);
+    g.addColorStop(0, '#fff6b0');
+    g.addColorStop(0.5, '#ffc23a');
+    g.addColorStop(1, '#c77a00');
+    hexPath(15);
+    x.fillStyle = g;
+    x.fill();
+    hexPath(11);
+    x.fillStyle = '#7a4a00';
+    x.fill();
+    // Monogramme « N » stylisé
+    x.strokeStyle = '#8ff6ff';
+    x.lineWidth = 3;
+    x.beginPath();
+    x.moveTo(11, 22); x.lineTo(11, 10); x.lineTo(21, 22); x.lineTo(21, 10);
+    x.stroke();
+    this._coin = c;
+    return c;
+  }
+
+  drawCoins(coins) {
+    const ctx = this.v, spr = this.coinSprite();
+    ctx.imageSmoothingEnabled = true;
+    for (const c of coins) {
+      if (!this.proj(c.u, c.y, c.z)) continue;
+      const d = this.vd;
+      if (d > 700) continue;
+      const r = Math.max(1.5, (this.F * 1.6) / d);
+      const f = this.fogAt(d);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.5 * (1 - f);
+      ctx.drawImage(glowSprite([80, 230, 255]), this.px - r * 2.2, this.py - r * 2.2, r * 4.4, r * 4.4);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1 - f * 0.6;
+      const w = Math.max(0.4, Math.abs(Math.cos(c.ph))) * r;
+      ctx.drawImage(spr, this.px - w, this.py - r, w * 2, r * 2);
+    }
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  drawShield(sh) {
+    if (!this.proj(sh.u, sh.y, sh.z)) return;
+    const ctx = this.v, r = (this.F * 7) / this.vd;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(120,230,255,${(0.35 + 0.15 * Math.sin(this.time * 6)).toFixed(3)})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 0; i <= 6; i++) {
+      const a = Math.PI / 6 + (i * Math.PI) / 3 + this.time * 0.6;
+      const x = this.px + Math.cos(a) * r, y = this.py + Math.sin(a) * r * 0.55;
+      if (i) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    }
+    ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   drawEngine(sh, g) {

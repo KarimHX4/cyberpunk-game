@@ -9,7 +9,8 @@ import { UI } from './ui.js';
 import { SHIPS, shipModel, shipSpan, enemyModel, propModel } from './models.js';
 import { buildStage } from './stage.js';
 import { SPEED } from './ship.js';
-import { loadSave, writeSave, totalStars } from './save.js';
+import { loadSave, writeSave, totalStars, addRun } from './save.js';
+import { upgradeStats } from './upgrades.js';
 import { clamp, lerp, hex, smooth } from './util.js';
 
 const NO_INPUT = { mu: 0, mz: 0, roll: false, missile: false };
@@ -51,6 +52,7 @@ class Game {
     this.lightningT = 8;
     this.di = 0;
     this.mi = 0;
+    this.mode = 'campaign';
     this.grazeCool = 0;
 
     const S = this.save.settings;
@@ -138,8 +140,25 @@ class Game {
   }
 
   startMission() {
+    this.mode = 'campaign';
+    this.launch(this.mi);
+  }
+
+  /** Mode Poursuite dans le quartier choisi. */
+  startSurvival(di) {
+    this.mode = 'survival';
+    this.di = di;
+    this.save.survivalDistrict = di;
+    this.launch('survival');
+  }
+
+  previewDistrict(di) {
+    if (this.state === 'menu' && di !== this.di) this.startAttract(di);
+  }
+
+  launch(mi) {
     this.D = DISTRICTS[this.di];
-    const M = (this.mission = new Mission(this.D, this.mi, (t, d) => this.emit(t, d)));
+    const M = (this.mission = new Mission(this.D, mi, (t, d) => this.emit(t, d), { stats: upgradeStats(this.save) }));
     this.plan = M.plan;
     this.renderer.setDistrict(this.D, M.cor);
     this.ui.hideAll();
@@ -152,7 +171,8 @@ class Game {
     this.glitch = 0;
     this.hurt = 0;
     this.hintsShown = {};
-    this.tutorial = !this.save.tutorial && this.di === 0 && this.mi === 0;
+    this.tutorial = this.mode === 'campaign' && !this.save.tutorial && this.di === 0 && this.mi === 0;
+    this.bossClearT = 0;
     this.introT = 0;
     this.state = 'intro';
     this.input.enabled = false;
@@ -209,6 +229,7 @@ class Game {
     if (record) save.best[id] = score;
     save.medals[id] = Math.max(save.medals[id] || 0, medal);
     if (this.tutorial) save.tutorial = true;
+    save.coins += M.coinsRun;
     const stars = totalStars(save);
     const unlocks = [];
     for (const D of DISTRICTS) if (prevStars < D.stars && stars >= D.stars) unlocks.push(`QUARTIER DÉBLOQUÉ : ${D.name}`);
@@ -217,9 +238,39 @@ class Game {
     const hasNext = this.mi < 2 || (this.di + 1 < DISTRICTS.length && stars >= DISTRICTS[this.di + 1].stars);
     this.results = {
       P, score, medal, record, best: Math.max(prevBest, score), unlocks, hasNext, failed: false,
-      kills: M.combat.kills, maxChain: M.maxChain, grazes: M.grazes, bonus: M.bonus, hull: Math.round(M.ship.hull),
+      kills: M.combat.kills, maxChain: M.maxChain, grazes: M.grazes, bonus: M.bonus, hull: Math.round((M.ship.hull / M.ship.hullMax) * 100), coins: M.coinsRun,
     };
     if (medal > 0) setTimeout(() => this.audio.play('medal'), 600);
+  }
+
+  /** Fin d'une course en Poursuite : NéoBits gardés et course ajoutée au classement. */
+  endSurvival() {
+    const M = this.mission, save = this.save;
+    const run = {
+      score: Math.round(M.score), meters: Math.round(M.meters()), time: Math.round(M.runT || 0), heat: M.heat,
+      kills: M.combat.kills, coins: M.coinsRun, district: this.D.id, ship: this.shipSkin.id, date: Date.now(),
+    };
+    save.coins += M.coinsRun;
+    const rank = run.time > 3 || run.score > 0 ? addRun(save, run) : 0;
+    this.persist();
+    this.lastRun = run;
+    return { mode: 'survival', ...run, rank, P: this.plan, unlocks: [] };
+  }
+
+  /** Abandon depuis la pause : on garde les NéoBits ramassés. */
+  quitRun() {
+    const M = this.mission;
+    if (this.mode === 'survival' && M && !M.attract && M.active) {
+      this.endSurvival();
+      this.toMenu('survival');
+      this.ui.buildSurvival(this.lastRun);
+      return;
+    }
+    if (M && !M.attract && !M.done) {
+      this.save.coins += M.coinsRun;
+      this.persist();
+    }
+    this.toMenu('map');
   }
 
   failMission() {
@@ -227,7 +278,17 @@ class Game {
     const M = this.mission;
     this.state = 'dead';
     this.deadT = 0;
-    this.results = { P: this.plan, failed: true, score: M.score, kills: M.combat.kills, progress: M.progress(), unlocks: [], hasNext: false };
+    if (this.mode === 'survival') {
+      this.results = this.endSurvival();
+      this.ui.bigMsg('ABATTU', '', `${Math.round(M.meters()).toLocaleString('fr-FR')} m parcourus`);
+      this.ui.hideHint();
+      this.audio.setEngine(0);
+      this.audio.play('fail');
+      return;
+    }
+    this.save.coins += M.coinsRun;
+    this.persist();
+    this.results = { P: this.plan, failed: true, score: M.score, kills: M.combat.kills, progress: M.progress(), unlocks: [], hasNext: false, coins: M.coinsRun };
     this.ui.bigMsg('ABATTU', '', 'Ton spinner est en flammes');
     this.ui.hideHint();
     this.audio.setEngine(0);
@@ -335,6 +396,27 @@ class Game {
         break;
       case 'finish':
         break;
+      case 'coin':
+        if ((this.coinCool || 0) <= 0) {
+          this.audio.play('graze');
+          this.coinCool = 0.06;
+        }
+        break;
+      case 'heat':
+        this.ui.callout(d.heat <= 5 ? `RECHERCHE ${'★'.repeat(d.heat)}` : `RECHERCHE MAX +${d.heat - 5}`, '#ff3b5c');
+        this.ui.bigMsg(`NIVEAU ${d.heat}`, 'warn', 'La police envoie des renforts');
+        setTimeout(() => { if (this.ui.big.textContent.startsWith('NIVEAU')) this.ui.bigMsg(''); }, 1600);
+        this.audio.play('warn');
+        this.haptic([30, 40, 30]);
+        break;
+      case 'shieldHit':
+        this.ui.callout('BOUCLIER', '#7ae6ff');
+        this.audio.play('flip');
+        this.shake = Math.max(this.shake, 0.3);
+        break;
+      case 'shieldUp':
+        this.ui.callout('BOUCLIER PRÊT', '#7ae6ff');
+        break;
     }
   }
 
@@ -398,6 +480,7 @@ class Game {
   update(rdt) {
     this.adaptQuality(rdt);
     this.hintCool = (this.hintCool || 0) - rdt;
+    this.coinCool = (this.coinCool || 0) - rdt;
     this.grazeCool -= rdt;
     this.shake = Math.max(0, this.shake - rdt * 2.5);
     this.glitch = Math.max(0, this.glitch - rdt * 1.4);
@@ -454,7 +537,7 @@ class Game {
     for (const c of M.cor.cars) if (!c.model) c.model = this.carModel(c);
     return {
       ship: sh, showShip: true, shipModel: this.shipModel, shipCol: this.shipCol, models: this.models,
-      obstacles: M.obstacles, enemies: C.enemies, pickups: M.pickups.map((p) => ((p.model = this.models.pickup), p)),
+      obstacles: M.obstacles, enemies: C.enemies, coins: M.coins, pickups: M.pickups.map((p) => ((p.model = this.models.pickup), p)),
       bullets: C.bullets, ebullets: C.ebullets, missiles: C.missiles, lasers: C.lasers, rings: C.rings, particles: M.particles,
       trails: this.trails, lock: this.state === 'run' ? C.lock : null,
       shake: this.shake, glitch: this.glitch, flash: this.flash, hurt: this.hurt,
@@ -562,6 +645,14 @@ class Game {
     const C = M.combat;
     this.audio.setIntensity(clamp(C.enemies.filter((e) => e.y - S.y < 400).length / 6 + (M.boss && !M.boss.dead ? 0.5 : 0), 0, 1));
 
+    if (this.mode === 'survival' && M.boss && M.boss.dead) {
+      this.bossClearT += rdt;
+      if (this.bossClearT > 2) {
+        this.bossClearT = 0;
+        M.boss = null;
+        this.ui.hideBoss();
+      }
+    }
     if (this.state === 'run') {
       if (M.done) {
         this.state = 'finish';

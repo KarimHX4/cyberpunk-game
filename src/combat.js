@@ -45,7 +45,7 @@ export class Combat {
   }
 
   drone(u, y, z, mv = {}) {
-    return this.add({ type: 'drone', model: 'drone', vs: 0.95, hp: 3 + this.L, u, y, z, u0: u, z0: z, vy: -28, mv, ru: 6.2, rz: 4.8, maxShots: 1 + this.L, fireT: 0.3 + Math.random() * 1.1 });
+    return this.add({ type: 'drone', model: 'drone', vs: 0.95, hp: 3 + this.L, u, y, z, u0: u, z0: z, vy: -28, mv, ru: 6.2, rz: 4.8, maxShots: 1 + Math.min(3, this.L), fireT: 0.3 + Math.random() * 1.1 });
   }
 
   fighter(side, k) {
@@ -132,7 +132,7 @@ export class Combat {
     if (M.active && M.firing && !S.dead) {
       this.fireT -= dt;
       while (this.fireT <= 0) {
-        this.fireT += FIRE_DT;
+        this.fireT += M.stats ? M.stats.fireDt : FIRE_DT;
         this.fire();
       }
     }
@@ -171,8 +171,9 @@ export class Combat {
   fire() {
     const S = this.ship, e = this.lock;
     this.shotN++;
-    for (const side of [-1, 1]) {
-      const b = { u: S.u + side * 2.6, y: S.y + 5, z: S.z - 0.2, vu: 0, vz: 0, vy: S.v + BULLET_V, col: [120, 240, 255], py: S.y + 5 };
+    const sides = this.M.stats && this.M.stats.triple ? [-1, 0, 1] : [-1, 1];
+    for (const side of sides) {
+      const b = { u: S.u + side * 2.6, y: S.y + 5 + (side === 0 ? 2 : 0), z: S.z - 0.2 + (side === 0 ? 0.8 : 0), vu: 0, vz: 0, vy: S.v + BULLET_V, col: side === 0 ? [255, 220, 120] : [120, 240, 255], py: S.y + 5 };
       if (e) {
         const rel = b.vy - e.vy;
         const T = Math.max(0.02, (e.y - b.y) / rel);
@@ -190,10 +191,11 @@ export class Combat {
     const targets = this.enemies.filter((e) => !e.dead && !e.entering && e.y - S.y > 15 && e.y - S.y < 700).sort((a, b) => (b.big ? 1 : 0) - (a.big ? 1 : 0) || a.y - b.y);
     if (!targets.length) return;
     S.special = 0;
-    for (let i = 0; i < 8; i++) {
+    const nm = this.M.stats ? this.M.stats.missiles : 8;
+    for (let i = 0; i < nm; i++) {
       const t = targets[i % targets.length];
-      const a = (i / 8) * TAU;
-      this.missiles.push({ u: S.u, y: S.y, z: S.z, vu: Math.cos(a) * 70, vz: Math.sin(a) * 50 + 20, vy: S.v + 60, target: t, life: 3.5, trail: [], tt: 0, delay: i * 0.04 });
+      const a = (i / nm) * TAU;
+      this.missiles.push({ u: S.u, y: S.y, z: S.z, vu: Math.cos(a) * 70, vz: Math.sin(a) * 50 + 20, vy: S.v + 60, target: t, life: 3.5, trail: [], tt: 0, delay: i * (0.32 / nm) });
     }
     this.M.emit('missiles');
   }
@@ -216,7 +218,7 @@ export class Combat {
         if (live && dy > 130 && dy < 470 && e.shots < e.maxShots) {
           e.fireT -= dt;
           if (e.fireT <= 0) {
-            e.fireT = 1.1 + Math.random() * 1.2 - L * 0.2;
+            e.fireT = Math.max(0.45, 1.1 + Math.random() * 1.2 - L * 0.2);
             if (Math.random() < 0.7 + L * 0.1) {
               this.shoot(e, { col: PINK });
               e.shots++;
@@ -241,7 +243,7 @@ export class Combat {
             if (e.fireT <= 0) {
               this.shoot(e, { col: ORANGE, s: 130 + L * 12 });
               e.burst++;
-              if (e.burst >= 2 + L) { e.burst = 0; e.fireT = 2.1 - L * 0.25 + Math.random() * 0.6; } else e.fireT = 0.14;
+              if (e.burst >= 2 + Math.min(L, 3)) { e.burst = 0; e.fireT = Math.max(0.8, 2.1 - L * 0.25) + Math.random() * 0.6; } else e.fireT = 0.14;
             }
           }
           if (e.holdT > 8 + L) e.state = 'leave';
@@ -257,7 +259,7 @@ export class Combat {
         if (live && dy > 90 && dy < 520) {
           e.fireT -= dt;
           if (e.fireT <= 0) {
-            e.fireT = 1.4 - L * 0.2 + Math.random() * 0.5;
+            e.fireT = Math.max(0.5, 1.4 - L * 0.2) + Math.random() * 0.5;
             this.shoot(e, { col: ORANGE, n: L >= 1 ? 2 : 1, spread: 6, s: 125 + L * 12, lead: 0.3 });
           }
         }
@@ -314,16 +316,16 @@ export class Combat {
     T.ring -= dt;
     T.drones -= dt;
     if (T.fan <= 0) {
-      T.fan = 1.5 - L * 0.15 - (low ? 0.25 : 0);
+      T.fan = Math.max(0.7, 1.5 - L * 0.15 - (low ? 0.25 : 0));
       e.side = -(e.side || 1);
-      this.shoot(e, { du: e.side * 11, dz: 2, n: 3 + L, spread: 7, col: ORANGE, s: 118 + L * 10, big: true });
+      this.shoot(e, { du: e.side * 11, dz: 2, n: 3 + Math.min(L, 4), spread: 7, col: ORANGE, s: 118 + L * 10, big: true });
     }
     if ((L >= 1 || low) && T.ring <= 0) {
-      T.ring = 4.5 - L * 0.5;
+      T.ring = Math.max(1.6, 4.5 - L * 0.5);
       this.ring(e, { n: 10 + 2 * L, rs: 17, s: 80, ph: e.t });
     }
     if (low && T.drones <= 0) {
-      T.drones = 6.5 - L;
+      T.drones = Math.max(2.5, 6.5 - L);
       for (const s of [-1, 1]) this.drone(e.u + s * 14, e.y - 10, e.z, { amp: 10, f: 1.5, ph: s });
     }
   }
@@ -343,26 +345,26 @@ export class Combat {
     }
     for (const k in T) T[k] -= dt;
     if (T.fan <= 0) {
-      T.fan = [1.35, 1.7, 2.2][phase] - L * 0.12;
+      T.fan = Math.max(0.7, [1.35, 1.7, 2.2][phase] - L * 0.12);
       T.side = T.side > 0 ? -1 : 1;
-      this.shoot(e, { du: T.side * 18, dz: 3, n: 5 + L + (phase === 1 ? 2 : 0), spread: 6, col: PINK, s: 115 + L * 10, big: true });
+      this.shoot(e, { du: T.side * 18, dz: 3, n: 5 + Math.min(L, 4) + (phase === 1 ? 2 : 0), spread: 6, col: PINK, s: 115 + L * 10, big: true });
     }
     if (phase === 0 && T.ring <= 0) {
-      T.ring = 3.8 - L * 0.4;
+      T.ring = Math.max(1.5, 3.8 - L * 0.4);
       this.ring(e, { n: 12 + 2 * L, rs: 18, s: 80, ph: e.t * 0.7 });
     }
     if (phase >= 1 && T.laser <= 0) {
-      T.laser = phase === 1 ? 5.2 - L * 0.4 : 6.5 - L * 0.5;
+      T.laser = Math.max(2.2, phase === 1 ? 5.2 - L * 0.4 : 6.5 - L * 0.5);
       this.laser(e, phase === 2 && L >= 1 && Math.random() < 0.5 ? 'v' : 'h');
     }
     if (phase >= 1 && T.drones <= 0) {
-      T.drones = 7.5 - L;
+      T.drones = Math.max(3, 7.5 - L);
       for (let i = 0; i < 3; i++) this.drone(e.u + (i - 1) * 16, e.y - 12, e.z + (i === 1 ? 6 : -2), { amp: 12, f: 1.3, ph: i });
     }
     if (phase === 2 && T.spiral <= 0) {
-      T.spiral = 0.16 - L * 0.015;
+      T.spiral = Math.max(0.07, 0.16 - L * 0.015);
       e.spin += 0.42;
-      const n = 2 + (L >= 2 ? 1 : 0);
+      const n = 2 + (L >= 2 ? 1 : 0) + (L >= 5 ? 1 : 0);
       for (let i = 0; i < n; i++) {
         const a = e.spin + (i / n) * TAU;
         this.ebullets.push({ u: e.u, y: e.y - 6, z: e.z + 2, vu: Math.cos(a) * 20, vz: Math.sin(a) * 15, vy: SPEED - 78, r: 2.1, col: VIOLET, life: 8 });

@@ -28,6 +28,8 @@
         <div id="hud-mid">
           <div id="hud-obj"></div>
           <div id="hud-prog"><div id="hud-prog-fill"></div></div>
+          <div id="hud-heat" class="hidden"></div>
+          <div id="hud-coins"></div>
         </div>
         <button id="btn-pause" class="icon-btn" aria-label="Pause">❚❚</button>
       </div>
@@ -57,13 +59,15 @@
       </div>
       <p class="tagline">Shoot them up en spinner entre les tours de la mégapole</p>
       <div class="menu-col">
-        <button class="btn primary" id="btn-play">JOUER</button>
+        <button class="btn primary" id="btn-play">CAMPAGNE</button>
+        <button class="btn primary alt" id="btn-survival">POURSUITE</button>
         <div class="row">
           <button class="btn" id="btn-hangar">HANGAR</button>
-          <button class="btn" id="btn-settings">RÉGLAGES</button>
+          <button class="btn" id="btn-shop">ATELIER</button>
         </div>
+        <button class="btn" id="btn-settings">RÉGLAGES</button>
       </div>
-      <div class="stars-total" id="title-stars"></div>
+      <div class="stars-total"><span id="title-stars"></span> · <span class="coin-txt" id="title-coins"></span></div>
     </section>
 
     <!-- Choix du contrat -->
@@ -74,6 +78,33 @@
         <span class="pill" id="map-stars"></span>
       </header>
       <div id="districts" class="scroll"></div>
+    </section>
+
+    <!-- Mode Poursuite -->
+    <section id="scr-survival" class="screen hidden">
+      <header class="bar">
+        <button class="back" data-go="title">‹</button>
+        <h2>POURSUITE</h2>
+        <span class="pill coin-txt" id="surv-coins"></span>
+      </header>
+      <div class="scroll surv">
+        <p class="surv-intro">Toute la police de la ville est à tes trousses. Tiens le plus longtemps possible : le niveau de recherche monte toutes les 45 secondes. Ramasse les NéoBits pour améliorer ton vaisseau à l'atelier.</p>
+        <div class="kicker">QUARTIER</div>
+        <div id="surv-districts" class="surv-districts"></div>
+        <button class="btn primary" id="btn-surv-go">LANCER LA POURSUITE</button>
+        <div class="kicker">MEILLEURES COURSES</div>
+        <div id="leaderboard" class="leaderboard"></div>
+      </div>
+    </section>
+
+    <!-- Atelier -->
+    <section id="scr-shop" class="screen hidden">
+      <header class="bar">
+        <button class="back" id="shop-back">‹</button>
+        <h2>ATELIER</h2>
+        <span class="pill coin-txt" id="shop-coins"></span>
+      </header>
+      <div id="upgrades" class="scroll"></div>
     </section>
 
     <!-- Briefing -->

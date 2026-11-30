@@ -39,9 +39,9 @@ export const DISTRICTS = [
       ground: 'market',
     },
     missions: [
-      { medals: [25000, 15500, 8000], type: 'raid', name: 'Patrouille du marché', brief: 'Remonte l’avenue du marché de nuit et abats les drones de police. Enchaîne les destructions pour faire grimper le multiplicateur.' },
-      { medals: [12000, 7500, 3500], type: 'assault', name: 'Le convoi', brief: 'Un convoi corporatiste traverse Kabuki. Perce son escorte puis abats la canonnière qui le protège.' },
-      { medals: [14000, 8500, 4500], type: 'boss', name: 'Le croiseur Kraken', brief: 'Le croiseur Kraken bloque l’avenue. Esquive ses salves et fais-le tomber.', boss: 'KRAKEN' },
+      { medals: [20000, 12500, 6500], type: 'raid', name: 'Patrouille du marché', brief: 'Remonte l’avenue du marché de nuit et abats les drones de police. Enchaîne les destructions pour faire grimper le multiplicateur.' },
+      { medals: [19500, 12500, 6000], type: 'assault', name: 'Le convoi', brief: 'Un convoi corporatiste traverse Kabuki. Perce son escorte puis abats la canonnière qui le protège.' },
+      { medals: [16500, 10500, 5000], type: 'boss', name: 'Le croiseur Kraken', brief: 'Le croiseur Kraken bloque l’avenue. Esquive ses salves et fais-le tomber.', boss: 'KRAKEN' },
     ],
   },
   {
@@ -81,9 +81,9 @@ export const DISTRICTS = [
       ground: 'wasteland',
     },
     missions: [
-      { medals: [22500, 14000, 7000], type: 'raid', name: 'Tempête de poussière', brief: 'Les tours en ruine grouillent de tourelles automatiques. Passe sous les passerelles et garde ta coque entière.' },
-      { medals: [21500, 13500, 7000], type: 'assault', name: 'Le contrebandier', brief: 'Le contrebandier fuit dans sa canonnière. Rattrape-le à travers les mines et les chasseurs.' },
-      { medals: [13000, 8000, 4000], type: 'boss', name: 'Forteresse Halcyon', brief: 'La forteresse volante de la fondation Halcyon garde la zone. Attention à ses lasers.', boss: 'HALCYON' },
+      { medals: [31500, 20000, 10000], type: 'raid', name: 'Tempête de poussière', brief: 'Les tours en ruine grouillent de tourelles automatiques. Passe sous les passerelles et garde ta coque entière.' },
+      { medals: [41500, 26000, 13000], type: 'assault', name: 'Le contrebandier', brief: 'Le contrebandier fuit dans sa canonnière. Rattrape-le à travers les mines et les chasseurs.' },
+      { medals: [18500, 11500, 6000], type: 'boss', name: 'Forteresse Halcyon', brief: 'La forteresse volante de la fondation Halcyon garde la zone. Attention à ses lasers.', boss: 'HALCYON' },
     ],
   },
   {
@@ -122,9 +122,9 @@ export const DISTRICTS = [
       ground: 'plaza',
     },
     missions: [
-      { medals: [29500, 18500, 9500], type: 'raid', name: 'Les flèches de verre', brief: 'Entre les flèches de la Spire, les escadrilles arrivent en masse. Utilise les missiles au bon moment.' },
-      { medals: [22000, 14000, 7000], type: 'assault', name: 'L’agent double', brief: 'Un agent fuit vers la couronne à bord d’une canonnière. Il ne doit pas l’atteindre.' },
-      { medals: [13000, 8000, 4000], type: 'boss', name: 'Léviathan', brief: 'Le vaisseau amiral de la sécurité corpo. Il lance ses propres escadrilles.', boss: 'LÉVIATHAN' },
+      { medals: [47500, 29500, 15000], type: 'raid', name: 'Les flèches de verre', brief: 'Entre les flèches de la Spire, les escadrilles arrivent en masse. Utilise les missiles au bon moment.' },
+      { medals: [63000, 39500, 19500], type: 'assault', name: 'L’agent double', brief: 'Un agent fuit vers la couronne à bord d’une canonnière. Il ne doit pas l’atteindre.' },
+      { medals: [24000, 15000, 7500], type: 'boss', name: 'Léviathan', brief: 'Le vaisseau amiral de la sécurité corpo. Il lance ses propres escadrilles.', boss: 'LÉVIATHAN' },
     ],
   },
 ];

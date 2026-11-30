@@ -4,7 +4,7 @@
 
 **📱 APK Android : [NeonPursuit.apk](https://github.com/KarimHX4/cyberpunk-game/releases/latest/download/NeonPursuit.apk)** (dernière version, toutes les versions dans les [Releases](https://github.com/KarimHX4/cyberpunk-game/releases))
 
-Shoot them up de couloir en spinner, dans les avenues d'une mégapole cyberpunk sous la pluie, inspiré de *Blade Runner* et *Cyberpunk 2077*. Le rendu est en **sprite stacking** pixel art, en vue de poursuite derrière le vaisseau, horizon en haut de l'écran. Le jeu est pensé pour le mobile, avec des niveaux d'environ une minute.
+Shoot them up de couloir en spinner, dans les avenues d'une mégapole cyberpunk sous la pluie, inspiré de *Blade Runner* et *Cyberpunk 2077*. Le rendu est en **sprite stacking** pixel art, en vue de poursuite derrière le vaisseau, horizon en haut de l'écran. Le jeu est pensé pour le mobile, avec des niveaux d'une à deux minutes et un mode Poursuite sans fin.
 
 ## Le jeu
 
@@ -15,6 +15,14 @@ Ton spinner remonte tout seul une avenue encaissée entre les tours. Tu le dépl
 - **Boss** : un vaisseau amiral en trois phases (éventails de tirs, anneaux, lasers balayants, spirales, escadrilles).
 
 Des passerelles, des panneaux suspendus et des conduites barrent l'avenue : il faut passer dessus, dessous ou à côté. Des bonus verts réparent la coque.
+
+### Mode Poursuite
+
+Une course sans fin : toute la police de la ville est à tes trousses. Le **niveau de recherche** monte toutes les 45 secondes (1 à 5 étoiles, puis « MAX +1, +2… ») : vagues plus serrées et doublées, ennemis plus résistants, tirs plus rapides, vaisseau plus rapide. Une canonnière surgit environ toutes les 70 secondes, et un vaisseau amiral une fois sur trois. On choisit le quartier de la course (Kabuki, Zone Ambre ou Spire), le score cumule la distance et les destructions, et les **10 meilleures courses** sont gardées dans un classement (sur l'appareil).
+
+### NéoBits et atelier
+
+Les **NéoBits** (⬢) se ramassent en course, en lignes à suivre ou lâchés par les ennemis abattus, dans les deux modes. On les garde même si on est abattu. À l'**atelier**, ils achètent des améliorations permanentes à 5 niveaux : Blindage (coque), Canons (cadence, puis 3e canon), Missiles (salves plus fournies, jauge plus rapide), Réacteur (boost), Aimant (attire les NéoBits de plus loin) et Bouclier (absorbe un coup, se recharge).
 
 Le **score** monte avec les destructions. Enchaîner les destructions fait grimper un multiplicateur (jusqu'à ×6) qui se brise si tu es touché. Frôler les tirs ennemis rapporte des points et recharge le boost. Chaque niveau a ses médailles bronze, argent et or au score. Il y a **3 quartiers** de 3 niveaux chacun, chacun avec son architecture et sa vie au sol :
 

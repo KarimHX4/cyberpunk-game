@@ -14,7 +14,12 @@ export class Ship {
     this.reset(0);
   }
 
-  reset(y = 0) {
+  reset(y = 0, stats = null) {
+    this.stats = stats || { hullMax: 100, regenMul: 1, rollCost: ROLL_COST, shield: 0, shieldCd: 0 };
+    this.hullMax = this.stats.hullMax;
+    this.shield = this.stats.shield ? 1 : 0;
+    this.shieldT = 0;
+    this.speedMul = 1;
     this.u = 0;
     this.z = 0;
     this.y = y;
@@ -23,7 +28,7 @@ export class Ship {
     this.vu = 0;
     this.vz = 0;
     this.v = SPEED;
-    this.hull = 100;
+    this.hull = this.hullMax;
     this.energy = 100;
     this.special = 0;
     this.inv = 0;
@@ -63,8 +68,9 @@ export class Ship {
     this.yawV = lerp(this.yawV || 0, clamp(this.vu * 0.003, -0.25, 0.25), Math.min(1, dt * 8));
 
     // Tonneau : esquive invulnérable
-    if (inp.roll && this.roll <= 0 && this.energy >= ROLL_COST) {
-      this.energy -= ROLL_COST;
+    const cost = this.stats.rollCost;
+    if (inp.roll && this.roll <= 0 && this.energy >= cost) {
+      this.energy -= cost;
       this.roll = ROLL_TIME;
       this.rollDir = this.vu < -5 ? -1 : 1;
       this.inv = Math.max(this.inv, ROLL_TIME);
@@ -76,14 +82,30 @@ export class Ship {
       if (this.roll <= 0) this.spin = 0;
     }
     this.rolling = this.roll > 0;
-    this.energy = Math.min(100, this.energy + 9 * dt);
-    this.v = approach(this.v, this.rolling ? SPEED * 1.3 : SPEED, 140 * dt);
+    this.energy = Math.min(100, this.energy + 9 * dt * this.stats.regenMul);
+    // Bouclier : se recharge après avoir encaissé un coup
+    if (this.stats.shield && !this.shield) {
+      this.shieldT -= dt;
+      if (this.shieldT <= 0) {
+        this.shield = 1;
+        M.emit('shieldUp');
+      }
+    }
+    const base = SPEED * this.speedMul;
+    this.v = approach(this.v, this.rolling ? base * 1.3 : base, 140 * dt);
     this.y += this.v * dt;
     this.inv = Math.max(0, this.inv - dt);
   }
 
   damage(n, M, kind = 'hit') {
     if (this.inv > 0 || this.dead) return false;
+    if (this.shield) {
+      this.shield = 0;
+      this.shieldT = this.stats.shieldCd;
+      this.inv = 0.75;
+      M.emit('shieldHit', { kind });
+      return false;
+    }
     this.hull = Math.max(0, this.hull - n);
     this.inv = 0.75;
     M.onHurt(n, kind);
