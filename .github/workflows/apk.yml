@@ -38,7 +38,9 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
+      # Le SDK Android est déjà installé sur les machines ubuntu-latest (ANDROID_HOME)
+      - name: Vérifier le SDK Android
+        run: echo "ANDROID_HOME=$ANDROID_HOME" && ls "$ANDROID_HOME/platforms" | tail -3
 
       # Clé de signature : un keystore fourni en secret si présent (recommandé,
       # mises à jour garanties), sinon une clé conservée dans le cache d'Actions.
