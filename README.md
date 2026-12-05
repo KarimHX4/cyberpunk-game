@@ -74,6 +74,10 @@ L'APK est signé avec une clé conservée dans le cache de GitHub Actions. Pour 
 - **Combat** (`src/combat.js`) : tirs visés, éventails, anneaux, spirales, lasers balayants, missiles à tête chercheuse, frôlements et tirs renvoyés par le tonneau.
 - **Son** (`src/audio.js`) : tout est synthétisé avec Web Audio : nappe façon années 80, réacteur, tirs, explosions et arpèges qui s'intensifient pendant le combat.
 
+## Icône
+
+L'icône est dessinée par le moteur du jeu : `tools/icon.html` (servi en local) expose `makeIcons()`, qui renvoie l'icône complète et les deux calques de l'icône adaptative Android (`assets/icon-foreground.png`, `assets/icon-background.png`).
+
 ## Outil de test
 
 `tools/sim.js` joue les 9 niveaux en accéléré avec un pilote automatique. Il sert à vérifier qu'ils sont faisables et à régler les scores des médailles (rangés dans `src/districts.js`) :

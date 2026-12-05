@@ -95,7 +95,10 @@ jobs:
         run: |
           cd app
           mkdir -p assets
-          cp ../assets/icon-512.png assets/icon-only.png
+          # Icône classique + icône adaptative Android (premier plan / arrière-plan)
+          cp ../assets/icon-1024.png assets/icon-only.png
+          cp ../assets/icon-foreground.png assets/icon-foreground.png
+          cp ../assets/icon-background.png assets/icon-background.png
           npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#07040f' --iconBackgroundColorDark '#07040f'
 
       - name: Compiler l'APK signé

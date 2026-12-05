@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Icône NEON PURSUIT</title>
+<style>body { background: #222; margin: 0; } canvas { width: 384px; height: 384px; margin: 8px; }</style>
+</head>
+<body>
+<!--
+  Génère l'icône de l'appli avec le moteur du jeu : le spinner en sprite stacking vu
+  de dos, entre deux murs de tours néon qui fuient vers l'horizon.
+  window.makeIcons() renvoie trois PNG 1024 px (data URL) :
+    full : icône complète (web, PWA, Android classique)
+    fg   : premier plan détouré (vaisseau + traînées) pour l'icône adaptative Android
+    bg   : arrière-plan seul (la ville) pour l'icône adaptative Android
+-->
+<script type="module">
+import { SHIPS, shipModel } from '../src/models.js';
+import { glowSprite } from '../src/stack.js';
+
+const S = 1024;
+const VX = 512, VY = 360; // point de fuite
+let seed = 7;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+function canvas() {
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  document.body.appendChild(c);
+  return c;
+}
+
+function glow(x, cx, cy, r, col, a = 1, sy = 1) {
+  x.globalCompositeOperation = 'lighter';
+  x.globalAlpha = a;
+  x.drawImage(glowSprite(col), cx - r, cy - r * sy, r * 2, r * 2 * sy);
+  x.globalAlpha = 1;
+  x.globalCompositeOperation = 'source-over';
+}
+
+function background(x) {
+  // Ciel : nuit violette, halo magenta à l'horizon
+  const g = x.createLinearGradient(0, 0, 0, S);
+  g.addColorStop(0, '#0b0418');
+  g.addColorStop(0.3, '#3a0a3e');
+  g.addColorStop(0.36, '#ff3b7a');
+  g.addColorStop(0.42, '#3a0a3e');
+  g.addColorStop(1, '#07040f');
+  x.fillStyle = g;
+  x.fillRect(0, 0, S, S);
+  glow(x, VX, VY, 420, [255, 60, 140], 0.55, 0.5);
+  // Silhouettes lointaines
+  x.fillStyle = '#1a0828';
+  for (let px = 300; px < 724; px += 14 + rnd() * 18) {
+    const h = 30 + rnd() * 110;
+    x.fillRect(px, VY - h, 10 + rnd() * 14, h + 4);
+  }
+  // Deux murs de tours qui fuient vers l'horizon
+  for (const side of [-1, 1]) {
+    const xNear = side < 0 ? -40 : S + 40, xFar = VX + side * 90;
+    x.fillStyle = side < 0 ? '#120a22' : '#0f0820';
+    x.beginPath();
+    x.moveTo(xNear, -40);
+    x.lineTo(xFar, VY - 170);
+    x.lineTo(xFar, VY + 60);
+    x.lineTo(xNear, S + 40);
+    x.closePath();
+    x.fill();
+    // Fenêtres éclairées en perspective
+    const cols = ['#ffd27a', '#7ae6ff', '#ff7ab8', '#ffb347'];
+    for (let k = 0; k < 900; k++) {
+      const t = Math.pow(rnd(), 0.8); // 0 = près, 1 = loin
+      const xx = xNear + (xFar - xNear) * t;
+      const top = -40 + (VY - 170 + 40) * t, bot = S + 40 + (VY + 60 - S - 40) * t;
+      const yy = top + (bot - top) * rnd();
+      const sz = 3 + (1 - t) * 13;
+      if (rnd() < 0.55) continue;
+      x.globalAlpha = 0.35 + 0.6 * (1 - t);
+      x.fillStyle = cols[(rnd() * cols.length) | 0];
+      x.fillRect(xx - sz / 2, yy, sz * 0.8, sz * 0.5);
+    }
+    x.globalAlpha = 1;
+    // Enseigne verticale néon
+    const t = 0.32, xx = xNear + (xFar - xNear) * t + side * -10;
+    const col = side < 0 ? '#ff2a6d' : '#05d9e8';
+    x.fillStyle = 'rgba(10,4,20,0.85)';
+    x.fillRect(xx - 26, 230, 52, 300);
+    x.strokeStyle = col;
+    x.lineWidth = 6;
+    x.strokeRect(xx - 26, 230, 52, 300);
+    x.fillStyle = col;
+    for (let i = 0; i < 4; i++) {
+      const y0 = 250 + i * 70;
+      x.fillRect(xx - 16, y0 + 10, 32, 6);
+      x.fillRect(xx - 3, y0, 6, 46);
+      if (i % 2) x.fillRect(xx - 16, y0 + 34, 32, 6);
+      else x.fillRect(xx + 6, y0 + 22, 10, 6);
+    }
+    glow(x, xx, 380, 150, side < 0 ? [255, 42, 109] : [5, 217, 232], 0.45, 1.6);
+  }
+  // Rue et lignes au sol
+  x.strokeStyle = 'rgba(5,217,232,0.55)';
+  x.lineWidth = 4;
+  for (const u of [-1, -0.35, 0.35, 1]) {
+    x.beginPath();
+    x.moveTo(VX + u * 70, VY + 60);
+    x.lineTo(VX + u * 900, S + 40);
+    x.stroke();
+  }
+}
+
+function ship(x) {
+  // Spinner en sprite stacking vu de dos, un peu de haut
+  const st = shipModel(SHIPS[0]);
+  const zoom = 21, sq = 0.62, lz = zoom * 0.92;
+  const cx = 512, cy = 700;
+  // Traînées
+  for (const [side, col] of [[-1, [5, 217, 232]], [1, [255, 42, 109]]]) {
+    const g = x.createLinearGradient(cx, cy, cx + side * 520, S);
+    g.addColorStop(0, `rgba(${col},0.95)`);
+    g.addColorStop(1, `rgba(${col},0)`);
+    x.strokeStyle = g;
+    x.lineWidth = 14;
+    x.lineCap = 'round';
+    x.beginPath();
+    x.moveTo(cx + side * 130, cy + 30);
+    x.lineTo(cx + side * 470, S + 60);
+    x.stroke();
+  }
+  glow(x, cx, cy + 40, 330, [5, 217, 232], 0.35, 0.55);
+  x.imageSmoothingEnabled = false;
+  const L = st.layers;
+  const baseX = cx - zoom * (st.oy) , baseY = cy + zoom * sq * st.ox;
+  for (let i = 0; i < L.length; i++) {
+    for (let k = 0; k < 4; k++) {
+      // tranche : x modèle (avant) vers le haut de l'écran, y modèle vers la droite
+      x.setTransform(0, -zoom * sq, zoom, 0, baseX, baseY - (i + k / 4) * lz);
+      x.drawImage(L[i], 0, 0);
+    }
+  }
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  // Réacteurs
+  for (const s of [-1, 1]) {
+    glow(x, cx + s * 62, cy + 150, 95, [5, 217, 232], 1, 0.8);
+    glow(x, cx + s * 62, cy + 150, 34, [230, 255, 255], 1, 0.8);
+  }
+}
+
+window.makeIcons = () => {
+  seed = 7;
+  const full = canvas(), fg = canvas(), bg = canvas();
+  background(full.getContext('2d'));
+  ship(full.getContext('2d'));
+  seed = 7;
+  background(bg.getContext('2d'));
+  // Premier plan adaptatif : vaisseau dessiné à part puis réduit pour tenir dans la
+  // zone sûre d'Android (cercle central d'environ 66 %)
+  const tmp = document.createElement('canvas');
+  tmp.width = tmp.height = S;
+  ship(tmp.getContext('2d'));
+  const f = fg.getContext('2d');
+  const k = 0.8;
+  f.drawImage(tmp, (S - S * k) / 2, (S - S * k) / 2 - S * 0.06, S * k, S * k);
+  return { full: full.toDataURL('image/png'), fg: fg.toDataURL('image/png'), bg: bg.toDataURL('image/png') };
+};
+window.iconsReady = true;
+</script>
+</body>
+</html>
