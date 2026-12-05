@@ -330,6 +330,14 @@ export class Audio {
       case 'mine': this.tone(t, 0.12, 1800, 1800, 0.04, 'square'); this.tone(t + 0.14, 0.12, 1800, 1800, 0.04, 'square'); break;
       case 'ringshot': this.tone(t, 0.5, 200, 900, 0.06, 'sawtooth'); break;
       case 'warn': [0, 0.25, 0.5].forEach((d) => this.tone(t + d, 0.18, 660, 440, 0.07, 'square')); break;
+      case 'siren':
+        // Sirène de police à deux tons
+        for (let i = 0; i < 4; i++) this.tone(t + i * 0.28, 0.26, i % 2 ? 620 : 860, i % 2 ? 640 : 840, 0.045, 'square');
+        break;
+      case 'snipe':
+        this.tone(t, 0.12, 2400, 300, 0.07, 'sawtooth');
+        this.noiseHit(t, 0.2, 6000, 2, 0.12, 'bandpass', 2000);
+        break;
       case 'checkpoint': [0, 7, 12].forEach((s, i) => this.tone(t + i * 0.06, 0.35, NOTE(79 + s), null, 0.06, 'triangle', this.music)); break;
       case 'count': this.tone(t, 0.18, arg.go ? 880 : 440, null, 0.12, 'square'); break;
       case 'fail':

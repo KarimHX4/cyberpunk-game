@@ -14,6 +14,8 @@ Ton spinner remonte tout seul une avenue encaissée entre les tours. Tu le dépl
 - **Assaut** : la même avenue, puis une canonnière blindée à abattre.
 - **Boss** : un vaisseau amiral en trois phases (éventails de tirs, anneaux, lasers balayants, spirales, escadrilles).
 
+Les ennemis : drones en formation, chasseurs qui arrivent dans ton dos, tourelles accrochées aux façades, champs de mines, **spinners de police** qui te collent puis te chargent (gyrophares affolés avant l'impact), **barrages de police** avec un seul trou pour passer, **drones kamikazes** qui foncent sur toi (un tonneau les détruit), **drones à bouclier** invulnérables tant que leur champ de force est levé, **tireurs d'élite** dont le laser de visée te suit puis se fige avant le tir, **transporteurs blindés** qui sèment des mines, et **essaims de micro-drones**.
+
 Des passerelles, des panneaux suspendus et des conduites barrent l'avenue : il faut passer dessus, dessous ou à côté. Des bonus verts réparent la coque.
 
 ### Mode Poursuite
@@ -27,8 +29,10 @@ Les **NéoBits** (⬢) se ramassent en course, en lignes à suivre ou lâchés p
 Le **score** monte avec les destructions. Enchaîner les destructions fait grimper un multiplicateur (jusqu'à ×6) qui se brise si tu es touché. Frôler les tirs ennemis rapporte des points et recharge le boost. Chaque niveau a ses médailles bronze, argent et or au score. Il y a **3 quartiers** de 3 niveaux chacun, chacun avec son architecture et sa vie au sol :
 
 - **Kabuki** : marché de nuit sous la pluie, façades couvertes d'enseignes, foule à parapluies lumineux, étals, guirlandes de lanternes, vapeur, sol mouillé qui reflète les néons.
-- **Zone Ambre** : ville fantôme dans la poussière orange, tours éventrées aux poutrelles à nu, tôle rouillée, soleil voilé, sable, épaves, feux de bidons, statues géantes renversées, enseignes qui grésillent.
-- **Spire** : quartier d'affaires, flèches de verre immenses, passerelles vitrées au-dessus de l'avenue, esplanade quadrillée de lumière, trains maglev, colonnes de lumière.
+- **Zone Ambre** : ville fantôme dans la poussière orange, tours éventrées aux poutrelles à nu, tôle rouillée, soleil voilé, sable, épaves, feux de bidons, statues géantes renversées et silhouettes de statues colossales dans la brume, enseignes qui grésillent.
+La ville vit autour de toi, à la façon des films *Blade Runner* : écrans vidéo géants animés sur les façades, ascenseurs vitrés qui montent le long des tours, spinners de police qui balaient la rue de leurs projecteurs, passerelles piétonnes où marchent des passants, voitures de police gyrophares allumés dans la circulation, flots de phares à plusieurs étages, colonnes de vapeur, enseignes qui grésillent, torchères qui crachent du feu à l'horizon.
+
+- **Spire** : quartier d'affaires, pyramides illuminées à l'horizon, flèches de verre immenses, passerelles vitrées au-dessus de l'avenue, esplanade quadrillée de lumière, trains maglev, colonnes de lumière.
 
 Les étoiles débloquent les quartiers suivants et **7 vaisseaux de formes différentes** dans le hangar : spinner, intercepteur Kanji, catamaran Netrunner, taxi ambre, aile delta Chrome, Oni à cornes et Légende à aile annulaire.
 

@@ -63,6 +63,7 @@ function spinnerFn(sk) {
   };
 }
 
+const COP_SKIN = { id: 'cop', hull: '#1a2a52', dark: '#0a1020', trim: '#e8eef8', glass: '#9fd8ff', engine: '#4aa0ff', police: true };
 const ENEMY_SKIN = { id: 'enemy', hull: '#c02848', dark: '#3a0a16', trim: '#ffd0dc', glass: '#ffe060', engine: '#ff2a6d', police: true };
 
 // Vaisseau-boss : aile volante massive, réacteurs, cœur lumineux. Avant = +x.
@@ -394,6 +395,74 @@ export function enemyModel(type, frame = 0) {
       const d = (x - 3) ** 2 + (y - 3) ** 2;
       if (z === 0 || z === 3) return d <= 4 ? [60, 60, 70] : null;
       return d <= 9 ? ((x + y + z) % 2 ? [255, 70, 40] : [90, 30, 20]) : null;
+    });
+  } else if (type === 'cop') {
+    // Spinner de police : bleu nuit, bandes blanches, rampe de gyrophares
+    st = buildStack(22, 14, 7, spinnerFn(COP_SKIN));
+  } else if (type === 'kamikaze') {
+    // Drone kamikaze : boule hérissée à cœur rouge
+    st = buildStack(9, 9, 7, (x, y, z) => {
+      const dx = x - 4, dy = y - 4, dz = z - 3;
+      const r = Math.hypot(dx, dy, dz * 1.2);
+      const spike = (Math.abs(dx) === 4 && dy === 0 && dz === 0) || (Math.abs(dy) === 4 && dx === 0 && dz === 0) || (Math.abs(dz) === 3 && dx === 0 && dy === 0);
+      if (spike) return [255, 200, 60];
+      if (r <= 2.2) return (dx + dy + z) % 2 ? [255, 40, 30] : [255, 90, 40];
+      if (r <= 3.3) return (x + y + z) % 3 === 0 ? [255, 160, 40] : [60, 40, 36];
+      return null;
+    });
+  } else if (type === 'shield') {
+    // Drone bouclier : caisson massif, projecteur de champ à l'avant
+    st = buildStack(12, 12, 6, (x, y, z) => {
+      const dx = x - 5.5, dy = y - 5.5, ax = Math.abs(dx), ay = Math.abs(dy);
+      if (ax > 5.5 || ay > 5.5) return null;
+      if (z === 0) return ax <= 3.5 && ay <= 3.5 ? [20, 30, 50] : null;
+      if (z <= 2) {
+        if (ax >= 4.5 && ay >= 4.5) return [60, 220, 255]; // pods des coins
+        return ax <= 4.5 && ay <= 4.5 ? (z === 2 && x === 11 ? [120, 240, 255] : [40, 60, 96]) : null;
+      }
+      if (z <= 4) return ax <= 3 && ay <= 3 ? (z === 4 ? (ax <= 1 && ay <= 1 ? [120, 240, 255] : [70, 96, 140]) : [44, 64, 100]) : null;
+      return ax <= 0.5 && ay <= 0.5 ? [200, 250, 255] : null;
+    });
+  } else if (type === 'sniper') {
+    // Drone tireur d'élite : long canon électromagnétique, avant = +x
+    st = buildStack(20, 9, 5, (x, y, z) => {
+      const dy = Math.abs(y - 4);
+      if (x >= 9 && dy <= 0.5 && (z === 2 || z === 1)) return x >= 18 ? [255, 60, 200] : (x % 3 === 0 ? [200, 90, 255] : [90, 70, 120]);
+      if (x >= 1 && x <= 9) {
+        if (z === 0) return dy <= 2 ? [30, 24, 40] : null;
+        if (z <= 2) return dy <= 3.5 - (z === 2 ? 1 : 0) ? (dy >= 3 ? [200, 90, 255] : [70, 56, 96]) : null;
+        if (z === 3) return dy <= 1.5 && x >= 3 && x <= 7 ? [230, 140, 255] : null;
+      }
+      if (x === 0 && dy <= 1.5 && z <= 2) return [255, 80, 220];
+      return null;
+    });
+  } else if (type === 'hauler') {
+    // Transporteur blindé : conteneur à bandes d'avertissement, poseur de mines
+    st = buildStack(44, 26, 12, (x, y, z) => {
+      const cy = 12.5, dy = Math.abs(y - cy);
+      const nose = x > 36 ? (x - 36) * 1.1 : 0;
+      if (dy > 12 - nose) return null;
+      if (z === 0) return dy < 9 && x > 3 && x < 40 ? (x % 6 < 2 ? [255, 120, 30] : [24, 22, 26]) : null;
+      if (z <= 2) {
+        if (x <= 1) return dy < 8 && z === 1 ? [255, 120, 40] : [50, 46, 44];
+        return dy > 11 - nose ? ((x + z) % 4 < 2 ? [255, 190, 0] : [30, 28, 30]) : [70, 66, 64];
+      }
+      if (z <= 8) {
+        if (x < 4 || x > 34 || dy > 10.5) return null;
+        if (dy > 9.5) return (x + z) % 6 < 3 ? [255, 190, 0] : [40, 36, 36]; // hachures
+        if (z === 8) return x % 10 === 0 ? [120, 116, 112] : [150, 140, 130];
+        return x % 10 === 0 ? [50, 48, 48] : [110, 100, 92];
+      }
+      if (z <= 10) return x > 36 && x < 42 && dy < 4 ? (z === 10 ? [120, 230, 255] : [70, 66, 64]) : null;
+      return x === 20 && dy < 1 ? [255, 40, 40] : null;
+    });
+  } else if (type === 'micro') {
+    // Micro-drone d'essaim
+    st = buildStack(6, 6, 3, (x, y, z) => {
+      const dx = x - 2.5, dy = y - 2.5;
+      if (z === 0) return Math.abs(dx) <= 1 && Math.abs(dy) <= 1 ? [255, 210, 40] : null;
+      if (z === 1) return Math.abs(Math.abs(dx) - Math.abs(dy)) < 1 ? [70, 66, 40] : Math.abs(dx) <= 1 && Math.abs(dy) <= 1 ? [255, 230, 120] : null;
+      return Math.abs(dx) >= 2 && Math.abs(dy) >= 2 ? [200, 200, 160, 180] : null;
     });
   } else if (type === 'fighter') {
     st = buildStack(22, 14, 7, spinnerFn(ENEMY_SKIN));

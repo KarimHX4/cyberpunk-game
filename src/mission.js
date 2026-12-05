@@ -6,9 +6,9 @@ import { Combat } from './combat.js';
 import { buildStage, survivalPlan, Survival, SPAWN, START_Y } from './stage.js';
 import { upgradeStats } from './upgrades.js';
 
-const SPECIAL_GAIN = { drone: 6, fighter: 12, turret: 9, mine: 2, gunship: 0, boss: 0 };
+const SPECIAL_GAIN = { drone: 6, fighter: 12, turret: 9, mine: 2, gunship: 0, boss: 0, cop: 12, kamikaze: 5, shield: 9, sniper: 12, hauler: 20, micro: 2 };
 // NéoBits lâchés par les ennemis abattus
-const COIN_DROP = { drone: 1, fighter: 3, turret: 2, mine: 0, gunship: 30, boss: 80 };
+const COIN_DROP = { drone: 1, fighter: 3, turret: 2, mine: 0, gunship: 30, boss: 80, cop: 3, kamikaze: 1, shield: 2, sniper: 3, hauler: 12, micro: 0 };
 export const METERS_PER_UNIT = 1.93; // 92 unités/s ≈ 640 km/h
 
 export class Mission {
@@ -216,6 +216,30 @@ export class Mission {
         }
         break;
       }
+      case 'cops':
+        for (let i = 0; i < ev.n; i++) C.cop(i % 2 ? 1 : -1, i >> 1);
+        this.emit('cops');
+        break;
+      case 'roadblock':
+        for (let i = 0; i < ev.n; i++) if (i !== ev.gap) C.blockCop(-42 + (84 * i) / (ev.n - 1), ev.y, ev.z + (i % 2 ? 3 : -3));
+        this.emit('roadblock', { y: ev.y });
+        break;
+      case 'kamikaze':
+        for (let i = 0; i < ev.n; i++) C.kamikaze(ev.u + (Math.random() - 0.5) * 50, ev.y + i * 45, ev.z + (Math.random() - 0.5) * 20);
+        break;
+      case 'shields':
+        for (let i = 0; i < ev.n; i++) C.shieldDrone(ev.u + (i - (ev.n - 1) / 2) * 22, ev.y + i * 20, ev.z);
+        break;
+      case 'snipers':
+        for (let i = 0; i < ev.n; i++) C.sniper(i % 2 ? 1 : -1);
+        break;
+      case 'hauler':
+        C.hauler();
+        this.emit('hauler');
+        break;
+      case 'swarm':
+        C.swarm(ev.u, ev.y, ev.z, ev.n);
+        break;
       case 'bridge':
         this.obstacles.push({ kind: 'bridge', u0: -HW - 12, u1: HW + 12, y0: ev.y, y1: ev.y + 14, z0: ev.z0, z1: ev.z1 });
         break;
@@ -325,7 +349,7 @@ export class Mission {
     S.special = Math.min(100, S.special + (SPECIAL_GAIN[e.type] || 0) * this.stats.specialMul);
     const drop = COIN_DROP[e.type] || 0;
     if (drop) {
-      const big = drop >= 10;
+      const big = drop >= 20;
       for (let i = 0; i < (big ? 10 : drop); i++) this.addCoin(e.u, e.y, e.z, big ? Math.round(drop / 10) : 1, big ? 40 : 14);
     }
     if (this.survival && e.big) {

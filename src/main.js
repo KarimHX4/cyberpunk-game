@@ -37,6 +37,12 @@ class Game {
       carrier1: enemyModel('carrier', 1),
       carrier2: enemyModel('carrier', 2),
       pickup: enemyModel('pickup'),
+      cop: enemyModel('cop'),
+      kamikaze: enemyModel('kamikaze'),
+      shield: enemyModel('shield'),
+      sniper: enemyModel('sniper'),
+      hauler: enemyModel('hauler'),
+      micro: enemyModel('micro'),
     };
     this.droneFrames = [0, 1, 2, 3].map((f) => enemyModel('drone', f));
     this.carModels = {};
@@ -396,6 +402,34 @@ class Game {
         break;
       case 'finish':
         break;
+      case 'cops':
+        this.audio.play('siren');
+        this.ui.callout('POLICE !', '#5aa0ff');
+        break;
+      case 'roadblock':
+        this.audio.play('siren');
+        this.ui.callout('BARRAGE DE POLICE', '#5aa0ff');
+        break;
+      case 'copRam':
+        if ((this.ramCool || 0) <= 0) {
+          this.ui.callout('ÇA VA PERCUTER !', '#ff3b5c');
+          this.ramCool = 3;
+        }
+        this.audio.play('siren');
+        break;
+      case 'kamikaze':
+        if ((this.kamiCool || 0) <= 0) {
+          this.audio.play('warn');
+          this.kamiCool = 2;
+        }
+        break;
+      case 'snipe':
+        this.audio.play('snipe');
+        break;
+      case 'hauler':
+        this.ui.callout('TRANSPORTEUR BLINDÉ', '#ffb347');
+        this.audio.play('warn');
+        break;
       case 'coin':
         if ((this.coinCool || 0) <= 0) {
           this.audio.play('graze');
@@ -481,6 +515,8 @@ class Game {
     this.adaptQuality(rdt);
     this.hintCool = (this.hintCool || 0) - rdt;
     this.coinCool = (this.coinCool || 0) - rdt;
+    this.ramCool = (this.ramCool || 0) - rdt;
+    this.kamiCool = (this.kamiCool || 0) - rdt;
     this.grazeCool -= rdt;
     this.shake = Math.max(0, this.shake - rdt * 2.5);
     this.glitch = Math.max(0, this.glitch - rdt * 1.4);

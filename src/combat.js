@@ -8,6 +8,10 @@ import { clamp, TAU, rgb } from './util.js';
 const PINK = [255, 42, 109];
 const ORANGE = [255, 150, 40];
 const VIOLET = [190, 90, 255];
+const BLUE = [90, 160, 255];
+const SNIPE = [255, 80, 220];
+// Dégâts de collision selon l'ennemi percuté
+const RAM_DMG = { mine: 16, kamikaze: 24, micro: 8, cop: 20 };
 const FIRE_DT = 0.1;
 const BULLET_V = 470;
 
@@ -54,6 +58,53 @@ export class Combat {
       type: 'fighter', model: 'fighter', vs: 0.64, hp: 6 + 2 * this.L, u: side * (12 + k * 9), y: S.y - 60 - k * 18, z: Z_MIN - 14,
       tz: -10 + Math.random() * 28, state: 'enter', hold: 150 + Math.random() * 70, yaw: 0, ru: 6.2, rz: 3.8, side, holdT: 0, burst: 0,
     });
+  }
+
+  cop(side, k) {
+    const S = this.ship, L = Math.min(this.L, 4);
+    return this.add({
+      type: 'cop', model: 'cop', vs: 0.64, hp: 8 + 2 * L, u: side * (14 + k * 10), y: S.y - 60 - k * 20, z: Z_MIN - 14,
+      tz: -14 + Math.random() * 36, state: 'enter', hold: 130 + Math.random() * 60, yaw: 0, ru: 6.2, rz: 3.8, side, holdT: 0, burst: 0,
+      ramT: 2.5 + Math.random() * 2.5, glow: [80, 140, 255],
+    });
+  }
+
+  /** Spinner de police immobile d'un barrage, tourné vers le joueur. */
+  blockCop(u, y, z) {
+    return this.add({ type: 'cop', model: 'cop', vs: 0.64, hp: 6 + Math.min(this.L, 4), u, y, z, state: 'block', yaw: Math.PI, ru: 6.2, rz: 3.8, fireT: 0.6 + Math.random() * 1.6, glow: [80, 140, 255] });
+  }
+
+  kamikaze(u, y, z) {
+    return this.add({ type: 'kamikaze', model: 'kamikaze', vs: 0.9, hp: 2 + Math.floor(this.L / 2), u, y, z, vy: -20, ru: 4.4, rz: 4.4, state: 'approach', glow: [255, 80, 30] });
+  }
+
+  shieldDrone(u, y, z) {
+    return this.add({ type: 'shield', model: 'shield', vs: 0.9, hp: 6 + Math.min(this.L, 5), u, y, z, u0: u, vy: -16, ru: 5.8, rz: 4.2, shieldUp: true, shT: 2 + Math.random() * 1.2, glow: [60, 220, 255] });
+  }
+
+  sniper(side) {
+    const S = this.ship;
+    return this.add({
+      type: 'sniper', model: 'sniper', vs: 0.8, hp: 5 + Math.min(this.L, 5), u: side * (10 + Math.random() * 26), y: S.y + 700, z: Math.random() * 24,
+      state: 'enter', hold: 290 + Math.random() * 70, aimT: 0, cd: 1.2, ru: 6.5, rz: 3, glow: [220, 90, 255], side,
+    });
+  }
+
+  hauler() {
+    const S = this.ship;
+    return this.add({
+      type: 'hauler', model: 'hauler', vs: 0.95, lzk: 1.25, hp: 60 + 15 * Math.min(this.L, 6), u: -20 + Math.random() * 40, y: S.y + 720, z: -8 + Math.random() * 20,
+      yaw: 0, state: 'enter', hold: 240, holdT: 0, ru: 19, rz: 7, ry: 20, mineT: 1.5, fireT: 1.8, glow: [255, 150, 40], heavy: true,
+    });
+  }
+
+  swarm(u, y, z, n) {
+    for (let i = 0; i < n; i++) {
+      this.add({
+        type: 'micro', model: 'micro', vs: 0.75, hp: 1, u: u + (Math.random() - 0.5) * 20, y: y + Math.random() * 50, z: z + (Math.random() - 0.5) * 14,
+        cu: u, cz: z, vy: -34, ru: 3.4, rz: 3.2, ph: Math.random() * 6, glow: [255, 210, 40],
+      });
+    }
   }
 
   turret(side, y, z) {
@@ -254,6 +305,107 @@ export class Combat {
         e.roll = clamp(-(e.u - pu) / Math.max(dt, 1e-3) * 0.02, -0.8, 0.8);
         break;
       }
+      case 'cop':
+        this.copBehave(e, dt, live, dy);
+        break;
+      case 'kamikaze': {
+        if (e.state === 'approach') {
+          e.y += e.vy * dt;
+          e.yaw += dt * 3;
+          if (dy < 300 && live) {
+            e.state = 'dive';
+            this.M.emit('kamikaze', { e });
+          }
+        } else {
+          // Fonce sur le vaisseau en corrigeant sa trajectoire
+          e.y += -70 * dt;
+          const sp = (40 + Math.min(L, 6) * 5) * dt;
+          e.u += clamp(S.u - e.u, -sp, sp);
+          e.z += clamp(S.z - e.z, -sp, sp);
+          e.yaw += dt * 12;
+        }
+        break;
+      }
+      case 'shield': {
+        e.y += e.vy * dt;
+        e.u = e.u0 + Math.sin(e.t * 0.9) * 8;
+        e.shT -= dt;
+        if (e.shT <= 0) {
+          e.shieldUp = !e.shieldUp;
+          e.shT = e.shieldUp ? 2.3 + Math.random() * 0.6 : 1.3;
+          // Champ coupé : il riposte
+          if (!e.shieldUp && live && dy > 90 && dy < 520) this.shoot(e, { col: [60, 220, 255], n: 2, spread: 5, s: 115 + L * 10 });
+        }
+        break;
+      }
+      case 'sniper': {
+        if (e.state === 'enter') {
+          e.y += (S.v - 85) * dt;
+          if (dy <= e.hold) e.state = 'hold';
+        } else {
+          e.y += (S.v + (S.y + e.hold - e.y) * 1.2) * dt;
+          e.u += (e.side * 22 + Math.sin(e.t * 0.5) * 14 - e.u) * Math.min(1, dt * 0.8);
+          if (live) {
+            if (e.aimT > 0) {
+              e.aimT -= dt;
+              // Le laser de visée suit le vaisseau puis se fige juste avant le tir
+              if (e.aimT > 0.35) {
+                e.aimU = S.u;
+                e.aimZ = S.z;
+              }
+              if (e.aimT <= 0) {
+                const s2 = 330 + Math.min(L, 6) * 20, T = Math.max(0.1, (e.y - S.y) / s2);
+                this.ebullets.push({ u: e.u, y: e.y - 4, z: e.z, vu: (e.aimU - e.u) / T, vz: (e.aimZ - e.z) / T, vy: SPEED - s2, r: 2, col: SNIPE, life: 4, fast: true });
+                e.cd = Math.max(1.4, 2.8 - L * 0.2) + Math.random() * 0.6;
+                this.M.emit('snipe', { e });
+              }
+            } else {
+              e.cd -= dt;
+              if (e.cd <= 0 && dy > 120) {
+                e.aimT = 1.35;
+                e.aimU = S.u;
+                e.aimZ = S.z;
+              }
+            }
+          }
+        }
+        e.yaw = Math.PI + Math.atan2(S.u - e.u, e.y - S.y) * -0.6;
+        break;
+      }
+      case 'hauler': {
+        if (e.state === 'enter') {
+          e.y += (S.v - 75) * dt;
+          if (dy <= e.hold) e.state = 'hold';
+        } else if (e.state === 'hold') {
+          e.holdT += dt;
+          e.y += (S.v + (S.y + e.hold - e.y) * 1.2) * dt;
+          e.u += (Math.sin(e.t * 0.35) * 26 - e.u) * Math.min(1, dt * 0.7);
+          if (live) {
+            e.mineT -= dt;
+            if (e.mineT <= 0) {
+              e.mineT = Math.max(0.5, 1.1 - L * 0.08);
+              this.mine(e.u + (Math.random() - 0.5) * 16, e.y - 24, e.z + (Math.random() - 0.5) * 10);
+            }
+            e.fireT -= dt;
+            if (e.fireT <= 0) {
+              e.fireT = Math.max(0.8, 1.7 - L * 0.12);
+              e.side = -(e.side || 1);
+              this.shoot(e, { du: e.side * 15, dz: 4, col: ORANGE, s: 115 + L * 10 });
+            }
+          }
+          if (e.holdT > 16) e.state = 'leave';
+        } else e.y += (S.v + 120) * dt;
+        e.roll = Math.cos(e.t * 0.35) * -0.12;
+        break;
+      }
+      case 'micro': {
+        e.y += e.vy * dt;
+        e.u = e.cu + Math.sin(e.t * 2.3 + e.ph) * 8 + Math.sin(e.t * 0.7) * 12;
+        e.z = e.cz + Math.cos(e.t * 1.9 + e.ph) * 6;
+        e.yaw = e.t * 4;
+        if (live && dy > 150 && dy < 420 && Math.random() < dt * 0.06) this.shoot(e, { col: [255, 210, 40], r: 1.6 });
+        break;
+      }
       case 'turret': {
         e.yaw = Math.atan2(S.u - e.u, S.y - e.y);
         if (live && dy > 90 && dy < 520) {
@@ -285,14 +437,82 @@ export class Combat {
     }
 
     // Collision avec le vaisseau
-    if (!e.big && !S.dead && Math.abs(e.y - S.y) < e.ry + 2 && Math.abs(e.u - S.u) < e.ru * 0.8 + HIT_U * 0.7 && Math.abs(e.z - S.z) < e.rz * 0.8 + HIT_Z) {
+    if (!e.big && !e.heavy && !S.dead && Math.abs(e.y - S.y) < e.ry + 2 && Math.abs(e.u - S.u) < e.ru * 0.8 + HIT_U * 0.7 && Math.abs(e.z - S.z) < e.rz * 0.8 + HIT_Z) {
       if (S.rolling) {
         this.kill(e, 'ram');
       } else {
-        const hurt = S.damage(e.type === 'mine' ? 16 : 18, this.M, 'ram');
+        const hurt = S.damage(RAM_DMG[e.type] || 18, this.M, 'ram');
         if (hurt || S.inv > 0) this.kill(e, hurt ? 'crash' : 'ram');
       }
     }
+  }
+
+  copBehave(e, dt, live, dy) {
+    const S = this.ship, L = Math.min(this.L, 5);
+    if (e.state === 'block') {
+      // Barrage : immobile, tire sur le vaisseau
+      e.yaw = Math.PI + Math.atan2(S.u - e.u, e.y - S.y) * -0.5;
+      if (live && dy > 60 && dy < 480) {
+        e.fireT -= dt;
+        if (e.fireT <= 0) {
+          e.fireT = Math.max(0.9, 1.8 - L * 0.15) + Math.random() * 0.8;
+          this.shoot(e, { col: BLUE, s: 120 + L * 10, lead: 0.2 });
+        }
+      }
+      return;
+    }
+    if (e.state === 'enter') {
+      e.y += (S.v + 125) * dt;
+      e.z += (e.tz - e.z) * Math.min(1, dt * 1.8);
+      e.pitch = 0.25;
+      if (dy > e.hold) { e.state = 'hold'; e.pitch = 0; }
+    } else if (e.state === 'hold') {
+      e.holdT += dt;
+      e.y += (S.v + (S.y + e.hold - e.y) * 1.5) * dt;
+      // Colle au joueur pour lui barrer la route
+      e.u += (S.u + Math.sin(e.t * 1.1 + e.side) * 16 - e.u) * Math.min(1, dt * 1.1);
+      e.z += (S.z + 4 + Math.sin(e.t * 1.4) * 5 - e.z) * Math.min(1, dt * 1.1);
+      if (live) {
+        e.fireT -= dt;
+        if (e.fireT <= 0) {
+          this.shoot(e, { col: BLUE, s: 125 + L * 10 });
+          e.burst++;
+          if (e.burst >= 2) { e.burst = 0; e.fireT = Math.max(0.9, 2 - L * 0.2) + Math.random() * 0.6; } else e.fireT = 0.16;
+        }
+        e.ramT -= dt;
+        if (e.ramT <= 0) {
+          // Annonce (gyrophares affolés) puis fonce en marche arrière sur le joueur
+          e.state = 'warn';
+          e.warnT = 0.7;
+          this.M.emit('copRam', { e });
+        }
+      }
+      if (e.holdT > 11 + L) e.state = 'leave';
+    } else if (e.state === 'warn') {
+      e.warnT -= dt;
+      e.y += (S.v + (S.y + e.hold - e.y) * 1.5) * dt;
+      if (e.warnT <= 0) {
+        e.state = 'ram';
+        e.ru0 = S.u;
+        e.rz0 = S.z;
+      }
+    } else if (e.state === 'ram') {
+      e.y += (S.v - 120 - L * 10) * dt;
+      e.u += (e.ru0 - e.u) * Math.min(1, dt * 2.5);
+      e.z += (e.rz0 - e.z) * Math.min(1, dt * 2.5);
+      if (dy < -25) {
+        // Raté : il repasse par en dessous et revient à la charge
+        e.state = 'enter';
+        e.z = Z_MIN - 12;
+        e.holdT = 0;
+        e.ramT = 3 + Math.random() * 3;
+        e.tz = -14 + Math.random() * 36;
+      }
+    } else {
+      e.y += (S.v + 160) * dt;
+      e.z += 25 * dt;
+    }
+    e.roll = clamp(-(e.vu || 0) * 0.015, -0.7, 0.7);
   }
 
   holder(e, dt) {
@@ -388,6 +608,12 @@ export class Combat {
         const ey = e.y;
         if (py - e.ry > ey || b.y + e.ry < ey) continue;
         if (Math.abs(b.u - e.u) < e.ru && Math.abs(b.z - e.z) < e.rz) {
+          if (e.shieldUp) {
+            // Champ de force : la balle ricoche
+            this.M.spark(b.u, e.y - 5, b.z, e.vy, [120, 240, 255]);
+            hit = true;
+            break;
+          }
           this.hit(e, 1);
           this.M.spark(b.u, e.y - (e.big ? e.ry * 0.5 : 0), b.z, e.vy, e.big ? [255, 220, 150] : [180, 240, 255]);
           hit = true;
@@ -499,7 +725,7 @@ export class Combat {
     if (e.dead) return;
     e.dead = true;
     this.kills++;
-    const size = e.type === 'boss' ? 4 : e.type === 'gunship' ? 3 : e.type === 'fighter' ? 1.4 : 1;
+    const size = e.type === 'boss' ? 4 : e.type === 'gunship' ? 3 : e.type === 'hauler' ? 2.4 : e.type === 'kamikaze' ? 1.8 : e.type === 'micro' ? 0.5 : e.type === 'fighter' || e.type === 'cop' ? 1.4 : 1;
     this.explodeFx(e.u, e.y, e.z, size, e.type === 'mine' ? [255, 120, 40] : [255, 140, 70], e.vy);
     this.M.onKill(e, how);
   }

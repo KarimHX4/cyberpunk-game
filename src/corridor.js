@@ -36,6 +36,7 @@ export class Corridor {
     this.tex = makeFacades(D, tr, st.tex);
     this.storeTex = makeStorefront(D, st.ground);
     this.statueTex = st.ground === 'wasteland' ? makeStatues(D) : [];
+    this.screenFrames = makeScreens(D);
     this.signTex = makeSigns(D, tr);
     this.boardTex = makeBoards(D, tr);
     this.holoTex = makeHolos(D);
@@ -65,6 +66,13 @@ export class Corridor {
     this.skybridges = [];
     this.skyRng = new RNG(seed * 37 + 19);
     this.skyY = 300;
+    // Passerelles piétonnes basses et spinners de police à projecteurs
+    this.walkways = [];
+    this.walkRng = new RNG(seed * 41 + 23);
+    this.walkY = 150;
+    this.searchers = [];
+    this.searchRng = new RNG(seed * 43 + 29);
+    this.searchY = 200;
   }
 
   center(y) {
@@ -108,6 +116,25 @@ export class Corridor {
       if (this.skybridges.length && this.skybridges[0].y1 < yMin) this.skybridges = this.skybridges.filter((b) => b.y1 >= yMin);
     }
     if (this.st.ground === 'plaza') this.updateTrains(dt, camY);
+    if (this.st.walkways) {
+      while (this.walkY < yMax) {
+        const R = this.walkRng;
+        this.walkY += R.range(380, 760);
+        const z0 = R.range(-175, -110);
+        const people = [];
+        for (let i = 0, n = R.int(3, 9); i < n; i++) people.push({ u0: R.range(-HW, HW), sp: R.range(3, 7) * (R.chance(0.5) ? 1 : -1), col: hex(R.pick(this.D.neon)) });
+        this.walkways.push({ kind: 'walk', u0: -HW - 16, u1: HW + 16, y0: this.walkY, y1: this.walkY + 10, z0, z1: z0 + 9, people });
+      }
+      if (this.walkways.length && this.walkways[0].y1 < yMin) this.walkways = this.walkways.filter((b) => b.y1 >= yMin);
+    }
+    const sg = this.st.searchGap || [600, 1000];
+    while (this.searchY < yMax + 200) {
+      const R = this.searchRng;
+      this.searchY += R.range(sg[0], sg[1]);
+      const side = R.chance(0.5) ? -1 : 1;
+      this.searchers.push({ u: side * R.range(30, 70), y: this.searchY, z: R.range(110, 170), ph: R.range(0, 6), side });
+    }
+    if (this.searchers.length && this.searchers[0].y < yMin - 100) this.searchers = this.searchers.filter((q) => q.y >= yMin - 100);
     while (this.st.blimps !== false && this.blimpY < yMax + 600) this.addBlimp();
     for (const b of this.blimps) b.y += b.v * dt;
     this.blimps = this.blimps.filter((b) => b.y > yMin - 200);
@@ -198,6 +225,19 @@ export class Corridor {
         b.signs.push({ y: y0 + R.range(8, Math.max(9, len - 8)), z0, z1: z0 + h, len: R.range(8, 15), tex: R.int(0, this.signTex.length - 1), broken: !!st.broken && R.chance(0.5) });
       }
     }
+    // Écran vidéo géant plaqué sur la façade, et ascenseur vitré
+    const b0 = boxes[0];
+    if (!b.low && kind !== 'needle' && b0.zTop > 40 && R.chance(st.screens || 0.25)) {
+      const w = Math.min(len - 10, R.range(55, 95));
+      const sy = y0 + (len - w) * R.range(0.2, 0.8);
+      const h = w * 0.62;
+      const z0 = R.range(-120, Math.max(-110, Math.min(60, b0.zTop - h - 10)));
+      b.screen = { y0: sy, y1: sy + w, z0, z1: z0 + h, k: R.int(0, this.screenFrames.length - 1), ph: R.range(0, 8), broken: !!st.broken };
+    }
+    if (!b.low && b0.zTop > 60 && R.chance(st.elevators || 0.2)) {
+      const ey = y0 + R.range(6, Math.max(7, len - 6));
+      if (!b.screen || ey < b.screen.y0 - 6 || ey > b.screen.y1 + 6) b.elev = { y: ey, z0: STREET + 20, z1: b0.zTop - 12, sp: R.range(0.08, 0.2), ph: R.range(0, 6) };
+    }
     b.boxes = boxes;
     b.y1 = y0 + len;
     this.buildings.push(b);
@@ -220,7 +260,7 @@ export class Corridor {
       if (crossing) this.ground.push({ type: 'crowd', u: R.range(-50, 50), y, people, crossing: true });
       else this.ground.push({ type: 'crowd', u: s * (HW - R.range(8, 16)), y, people });
       if (R.chance(0.3)) this.ground.push({ type: 'stall', u: -s * (HW - R.range(18, 26)), y: y + R.range(-10, 10), w: R.range(9, 14), d: R.range(6, 9), col: R.pick(neons), side: -s });
-      if (R.chance(0.22)) this.ground.push({ type: 'steam', u: R.range(-60, 60), y: y + R.range(0, 20), ph: R.range(0, 6) });
+      if (R.chance(0.22)) this.ground.push({ type: 'steam', u: R.range(-60, 60), y: y + R.range(0, 20), ph: R.range(0, 6), tall: R.chance(0.35) });
       if (R.chance(0.06)) this.ground.push({ type: 'zebra', u: 0, y: y + 20 });
     } else if (g === 'wasteland') {
       this.groundY += R.range(60, 130);
@@ -282,8 +322,8 @@ export class Corridor {
     for (const c of this.cars) c.y += c.v * dt;
     this.cars = this.cars.filter((c) => c.y > camY - 30 && c.y < camY + 1100);
     while (this.cars.length < want) {
-      const lane = R.int(0, 5);
-      const z = [-200, -155, -110, 95, 130, 165][lane];
+      const lane = R.int(0, 6);
+      const z = [-200, -155, -110, 95, 130, 165, STREET + 6][lane];
       const dir = R.chance(0.5) ? 1 : -1;
       const u = R.range(10, 70) * (R.chance(0.5) ? 1 : -1);
       this.cars.push({
@@ -291,7 +331,7 @@ export class Corridor {
         y: camY + R.range(this.cars.length < 8 ? 60 : 500, 1050),
         v: dir * R.range(30, 80),
         dir,
-        variant: R.chance(0.12) ? 10 : R.int(0, 4),
+        variant: R.chance(0.16) ? 10 : R.int(0, 4),
         neon: hex(R.pick(D.neon)),
       });
     }
@@ -735,6 +775,97 @@ function makeStatues(D) {
     x.strokeStyle = '#2e241c';
     x.lineWidth = 2;
     x.beginPath(); x.moveTo(70, 120); x.lineTo(84, 104); x.lineTo(80, 140); x.stroke();
+  }));
+  return out;
+}
+
+/** Écrans publicitaires animés (8 images par pub) : visage, canette, bandeau d'info, logo. */
+function makeScreens(D) {
+  const holos = D.holo.map(hex), neons = D.neon.map(hex);
+  const W = 96, H = 60, N = 8;
+  const out = [];
+  const scan = (x) => {
+    x.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let y = 0; y < H; y += 3) x.fillRect(0, y, W, 1);
+  };
+  const bg = (x, a, b) => {
+    const g = x.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, rgb(a));
+    g.addColorStop(1, rgb(b));
+    x.fillStyle = g;
+    x.fillRect(0, 0, W, H);
+  };
+  const c1 = holos[0], c2 = holos[1 % holos.length], n1 = neons[0], n2 = neons[1 % neons.length];
+  const mk = (draw) => {
+    const frames = [];
+    for (let f = 0; f < N; f++) {
+      const c = makeCanvas(W, H), x = c.getContext('2d');
+      draw(x, f);
+      scan(x);
+      frames.push(c);
+    }
+    return frames;
+  };
+  // Visage stylisé de profil qui cligne des yeux et sourit
+  out.push(mk((x, f) => {
+    bg(x, shade(c1, 0.35), shade(c2, 0.5));
+    x.fillStyle = rgb(mix(c1, [255, 230, 220], 0.5));
+    x.beginPath(); x.ellipse(40, 32, 17, 22, -0.15, 0, Math.PI * 2); x.fill();
+    x.fillStyle = rgb(shade(c2, 0.4));
+    x.beginPath(); x.ellipse(36, 17, 22, 14, -0.3, Math.PI, 0); x.fill(); // cheveux
+    x.fillRect(16, 14, 8, 30);
+    x.fillStyle = '#1a0a16';
+    if (f === 3 || f === 4) x.fillRect(44, 28, 8, 1);
+    else { x.beginPath(); x.ellipse(48, 28, 4, 2, 0, 0, Math.PI * 2); x.fill(); }
+    x.fillStyle = rgb(n1);
+    x.fillRect(46, 42, f % 4 < 2 ? 7 : 8, 2); // lèvres
+    for (let i = 0; i < 4; i++) glyph(x, 74, 6 + i * 13, 10, [255, 255, 255], 600 + i);
+  }));
+  // Canette qui tourne
+  out.push(mk((x, f) => {
+    bg(x, shade(c2, 0.3), shade(n2, 0.6));
+    x.fillStyle = rgb(shade(c1, 1.1));
+    x.fillRect(16, 10, 24, 42);
+    for (let k = 0; k < 4; k++) {
+      const sx = 16 + ((k * 8 + f * 3) % 24);
+      x.fillStyle = 'rgba(255,255,255,0.5)';
+      x.fillRect(sx, 10, 2, 42);
+    }
+    x.fillStyle = rgb(n1);
+    x.fillRect(16, 24, 24, 8);
+    x.fillStyle = '#cfd6e0';
+    x.fillRect(17, 8, 22, 3);
+    for (let i = 0; i < 3; i++) glyph(x, 50 + i * 15, 12, 12, [255, 255, 255], 700 + i);
+    x.fillStyle = rgb(n2);
+    x.fillRect(50, 34, 40 * ((f + 1) / N), 4);
+    x.fillStyle = 'rgba(255,255,255,0.85)';
+    x.fillRect(50, 44, 30, 6);
+  }));
+  // Bandeau d'information qui défile
+  out.push(mk((x, f) => {
+    bg(x, [10, 14, 30], shade(c1, 0.4));
+    x.fillStyle = rgb(n1);
+    x.beginPath(); x.arc(16, 22, 8 + (f % 4), 0, Math.PI * 2); x.fill();
+    x.fillStyle = 'rgba(255,255,255,0.9)';
+    for (let i = 0; i < 6; i++) glyph(x, 30 + i * 12 - ((f * 4) % 12), 12, 10, [255, 255, 255], 800 + ((i + Math.floor(f / 3)) % 6));
+    x.fillStyle = rgb(n2);
+    x.fillRect(0, 44, W, 12);
+    for (let i = 0; i < 10; i++) glyph(x, i * 12 - f * 6 + 4, 45, 9, [10, 10, 20], 900 + i);
+  }));
+  // Logo pyramidal qui tourne avec rayons
+  out.push(mk((x, f) => {
+    bg(x, [6, 6, 14], shade(c2, 0.35));
+    const a = (f / N) * Math.PI;
+    x.strokeStyle = rgb(n1, 0.5);
+    for (let k = 0; k < 8; k++) {
+      const r = a + (k * Math.PI) / 4;
+      x.beginPath(); x.moveTo(48, 30); x.lineTo(48 + Math.cos(r) * 60, 30 + Math.sin(r) * 60); x.stroke();
+    }
+    const w = 22 * Math.abs(Math.cos(a)) + 4;
+    x.fillStyle = rgb(mix(c1, [255, 255, 255], 0.4));
+    x.beginPath(); x.moveTo(48, 10); x.lineTo(48 + w, 46); x.lineTo(48 - w, 46); x.closePath(); x.fill();
+    x.fillStyle = rgb(shade(c1, 0.5));
+    x.fillRect(48 - w * 0.5, 34, w, 2);
   }));
   return out;
 }

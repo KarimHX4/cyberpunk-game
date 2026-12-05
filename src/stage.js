@@ -8,18 +8,26 @@ import { HW, Z_MIN, Z_MAX } from './corridor.js';
 
 export const SPAWN = 600; // distance d'apparition devant le vaisseau
 export const START_Y = -430; // le décompte se joue avant la zone des ennemis
-export const POINTS = { drone: 100, fighter: 250, turret: 200, mine: 50, gunship: 3000, boss: 8000 };
+export const POINTS = { drone: 100, fighter: 250, turret: 200, mine: 50, gunship: 3000, boss: 8000, cop: 300, kamikaze: 150, shield: 250, sniper: 300, hauler: 1200, micro: 40 };
 const OBSTACLES = ['bridge', 'sign', 'pipes'];
 
-function kindWeights(L, early) {
+function kindWeights(L, early, chase = false) {
   return {
     line: 3,
-    vee: 3,
-    column: 2.2,
-    grid: L >= 1 ? 2 : 1,
-    fighters: !early || L >= 1 ? 1.6 + L * 0.7 : 0.5,
-    turrets: 1.4 + L * 0.6,
-    mines: L >= 1 ? 1.2 : 0.5,
+    vee: 2.6,
+    column: 2,
+    grid: L >= 1 ? 1.8 : 1,
+    fighters: !early || L >= 1 ? 1.4 + L * 0.5 : 0.5,
+    turrets: 1.3 + Math.min(L, 4) * 0.4,
+    mines: L >= 1 ? 1.1 : 0.5,
+    // Ennemis apparus avec la police à tes trousses
+    cops: (early ? 0.4 : 1.3 + Math.min(L, 4) * 0.3) * (chase ? 1.7 : 1),
+    roadblock: (L >= 1 ? 0.8 : 0.3) * (chase ? 1.5 : 1),
+    kamikaze: 0.8 + Math.min(L, 4) * 0.4,
+    swarm: L >= 1 ? 1.1 : 0.3,
+    shields: L >= 1 ? 1 : 0,
+    snipers: L >= 2 ? 1 : L >= 1 ? 0.4 : 0,
+    hauler: L >= 1 ? 0.5 : 0,
   };
 }
 
@@ -31,6 +39,13 @@ export function eventPoints(e) {
   if (k === 'fighters') return e.n * POINTS.fighter;
   if (k === 'turrets') return e.n * POINTS.turret;
   if (k === 'mines') return e.rows * 5 * POINTS.mine;
+  if (k === 'cops') return e.n * POINTS.cop;
+  if (k === 'roadblock') return (e.n - 1) * POINTS.cop;
+  if (k === 'kamikaze') return e.n * POINTS.kamikaze;
+  if (k === 'shields') return e.n * POINTS.shield;
+  if (k === 'snipers') return e.n * POINTS.sniper;
+  if (k === 'hauler') return POINTS.hauler;
+  if (k === 'swarm') return e.n * POINTS.micro;
   return 0;
 }
 
@@ -95,6 +110,34 @@ export function makeEvent(R, kind, y, L) {
       for (let i = 0; i < k; i++) e.zs.push(Z_MIN + ((i + 0.5 + R.range(-0.2, 0.2)) * span) / k + (i % 2 ? 4 : -4));
       break;
     }
+    case 'cops':
+      e.n = 2 + (L >= 2 ? 1 : 0) + (L >= 4 ? 1 : 0);
+      break;
+    case 'roadblock':
+      e.n = 6;
+      e.gap = R.int(0, 5);
+      e.z = R.range(-14, 18);
+      break;
+    case 'kamikaze':
+      e.n = 3 + Math.min(L, 3);
+      e.u = R.range(-25, 25);
+      e.z = R.range(-10, 16);
+      break;
+    case 'shields':
+      e.n = 2 + (L >= 3 ? 1 : 0);
+      e.u = R.range(-12, 12);
+      e.z = R.range(-8, 14);
+      break;
+    case 'snipers':
+      e.n = 1 + (L >= 3 ? 1 : 0);
+      break;
+    case 'hauler':
+      break;
+    case 'swarm':
+      e.n = 10 + Math.min(L, 4) * 2;
+      e.u = R.range(-20, 20);
+      e.z = R.range(-8, 14);
+      break;
     case 'coins':
       // Ligne de NéoBits à suivre : droite, en vague ou en spirale
       e.shape = R.pick(['line', 'wave', 'spiral']);
@@ -107,10 +150,14 @@ export function makeEvent(R, kind, y, L) {
 }
 
 /** Choisit le prochain évènement (obstacle de temps en temps, sinon une vague). */
-function pickKind(R, st, L, early) {
-  if (st.n < 2) return st.n === 0 ? 'line' : 'vee';
+function pickKind(R, st, L, early, chase = false) {
+  if (st.n < 2) return st.n === 0 ? 'line' : chase ? 'cops' : 'vee';
   if (st.sinceObs >= 2 && R.chance(0.5)) return R.weighted({ bridge: 3, sign: 2, pipes: 1.6 });
-  return R.weighted(kindWeights(L, early));
+  let k = R.weighted(kindWeights(L, early, chase));
+  // Pas deux gros transporteurs d'affilée
+  if (k === 'hauler' && st.last === 'hauler') k = 'line';
+  st.last = k;
+  return k;
 }
 
 function gapAfter(R, kind, L) {
@@ -207,13 +254,13 @@ export class Survival {
         this.y += 400;
         return;
       }
-      const kind = pickKind(R, this.st, L, false);
+      const kind = pickKind(R, this.st, L, false, true);
       out.push(makeEvent(R, kind, this.y, L));
       this.st.sinceObs = OBSTACLES.includes(kind) ? 0 : this.st.sinceObs + 1;
       if (this.st.n % 8 === 7) out.push({ y: this.y + 150, kind: 'pickup', u: R.range(-25, 25), z: R.range(-10, 15) });
       if (this.st.n % 2 === 1) out.push(makeEvent(R, 'coins', this.y + 110, L));
       // Deux vagues à la fois quand la recherche est au maximum
-      if (L >= 3 && R.chance(Math.min(0.9, 0.22 * (L - 2))) && !OBSTACLES.includes(kind)) out.push(makeEvent(R, R.weighted(kindWeights(L, false)), this.y + 60, L));
+      if (L >= 3 && R.chance(Math.min(0.9, 0.22 * (L - 2))) && !OBSTACLES.includes(kind)) out.push(makeEvent(R, R.weighted({ ...kindWeights(L, false, true), hauler: 0, roadblock: 0 }), this.y + 60, L));
       this.y += gapAfter(R, kind, L) * Math.max(0.65, 1 - Math.max(0, L - 4) * 0.06);
       this.st.n++;
     }
